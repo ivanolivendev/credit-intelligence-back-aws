@@ -1,0 +1,74 @@
+package com.creditintelligence.core;
+
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.web.SecurityFilterChain;
+
+@Configuration
+@EnableWebSecurity
+@ConditionalOnProperty(name = "app.security.enabled", havingValue = "true")
+class ApiSecurityConfiguration {
+    @Bean
+    SecurityFilterChain apiSecurity(HttpSecurity http, CognitoAuthoritiesConverter authoritiesConverter) throws Exception {
+        JwtAuthenticationConverter authenticationConverter = new JwtAuthenticationConverter();
+        authenticationConverter.setJwtGrantedAuthoritiesConverter(authoritiesConverter);
+        authenticationConverter.setPrincipalClaimName("sub");
+        return http.csrf(csrf -> csrf.disable())
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(authorize -> authorize
+                        .requestMatchers("/actuator/health").permitAll()
+                        .requestMatchers("/proposals/**").hasAnyRole("ANALYST", "ADMIN")
+                        .anyRequest().denyAll())
+                .oauth2ResourceServer(resource -> resource.jwt(jwt -> jwt.jwtAuthenticationConverter(authenticationConverter)))
+                .build();
+    }
+
+    @Bean
+    CognitoAuthoritiesConverter cognitoAuthoritiesConverter() {
+        return new CognitoAuthoritiesConverter();
+    }
+
+    @Bean
+    JwtDecoder jwtDecoder(
+            @Value("${app.security.issuer}") String issuer,
+            @Value("${app.security.audience}") String audience) {
+        if (issuer.isBlank() || audience.isBlank()) {
+            throw new IllegalStateException("JWT issuer and audience are required when API security is enabled");
+        }
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(issuer + "/.well-known/jwks.json").build();
+        OAuth2TokenValidator<Jwt> audienceValidator = token -> (token.getAudience().contains(audience)
+                        || audience.equals(token.getClaimAsString("client_id")))
+                ? OAuth2TokenValidatorResult.success()
+                : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "JWT audience is not accepted", null));
+        decoder.setJwtValidator(new org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator<>(
+                List.of(JwtValidators.createDefaultWithIssuer(issuer), audienceValidator)));
+        return decoder;
+    }
+}
+
+@Configuration
+@EnableWebSecurity
+@ConditionalOnProperty(name = "app.security.enabled", havingValue = "false", matchIfMissing = true)
+class LocalApiSecurityConfiguration {
+    @Bean
+    SecurityFilterChain localApiSecurity(HttpSecurity http) throws Exception {
+        return http.csrf(csrf -> csrf.disable())
+                .authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
+                .build();
+    }
+}

@@ -502,6 +502,9 @@ locals {
     portMappings = [{ containerPort = 8080, hostPort = 8080, protocol = "tcp" }]
     environment = [
       { name = "AWS_REGION", value = var.aws_region },
+      { name = "APP_SECURITY_ENABLED", value = "true" },
+      { name = "APP_SECURITY_ISSUER", value = "https://cognito-idp.${var.aws_region}.amazonaws.com/${aws_cognito_user_pool.analysts.id}" },
+      { name = "APP_SECURITY_AUDIENCE", value = aws_cognito_user_pool_client.api.id },
       { name = "DATABASE_URL", value = "jdbc:postgresql://${aws_db_instance.postgres.address}:${aws_db_instance.postgres.port}/${aws_db_instance.postgres.db_name}" },
       { name = "APP_SQS_REQUESTS_URL", value = aws_sqs_queue.requests.url },
       { name = "APP_SQS_RESULTS_URL", value = aws_sqs_queue.results.url },
