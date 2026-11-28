@@ -31,6 +31,54 @@ variable "enable_api_edge" {
   default     = false
   description = "Enables the internal ALB, VPC Link and API Gateway only for a reviewed application deployment."
 }
+variable "enable_private_aws_endpoints" {
+  type        = bool
+  default     = false
+  description = "Creates charged interface endpoints for ECS private traffic. Keep false for the economical base."
+}
+variable "deploy_services" {
+  type        = bool
+  default     = false
+  description = "Creates the fixed ECS services only after immutable image digests and an approved demonstration plan exist."
+}
+variable "java_image" {
+  type        = string
+  default     = ""
+  description = "Immutable ECR Java image reference in repository@sha256:digest form when deploy_services is true."
+}
+variable "python_image" {
+  type        = string
+  default     = ""
+  description = "Immutable ECR Python image reference in repository@sha256:digest form when deploy_services is true."
+}
+variable "enable_github_oidc" {
+  type        = bool
+  default     = false
+  description = "Creates the GitHub Actions OIDC provider and the narrowly scoped application deployment role."
+}
+variable "github_repository" {
+  type        = string
+  default     = "ivanolivendev/credit-intelligence-back-aws"
+  description = "Repository allowed to assume the application deployment role from main."
+}
+variable "enable_budget_alert" {
+  type        = bool
+  default     = false
+  description = "Creates AWS Budget notifications only after an approved notification email is supplied."
+}
+variable "budget_alert_email" {
+  type        = string
+  default     = ""
+  description = "Notification recipient. Supply only through ignored tfvars or CI configuration."
+}
+variable "monthly_budget_limit_usd" {
+  type    = number
+  default = 30
+  validation {
+    condition     = var.monthly_budget_limit_usd > 0
+    error_message = "The monthly budget limit must be positive."
+  }
+}
 variable "tags" {
   type    = map(string)
   default = {}
