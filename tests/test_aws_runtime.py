@@ -1,0 +1,174 @@
+import os
+import sys
+import unittest
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend-python" / "src"))
+
+
+class AwsRuntimeConfigTest(unittest.TestCase):
+    def test_reads_only_explicit_resource_configuration(self) -> None:
+        from intelligence.aws_runtime import AwsRuntimeConfig
+
+        with patch.dict(
+            os.environ,
+            {
+                "AWS_REGION": "us-east-2",
+                "APP_S3_BUCKET": "synthetic-bucket",
+                "APP_SQS_REQUESTS_URL": "https://sqs.us-east-2.amazonaws.com/123/requests",
+                "APP_SQS_RESULTS_URL": "https://sqs.us-east-2.amazonaws.com/123/results",
+                "APP_DYNAMODB_TABLE": "synthetic-operations",
+            },
+            clear=True,
+        ):
+            config = AwsRuntimeConfig.from_environment()
+
+        self.assertEqual("us-east-2", config.region)
+        self.assertEqual("synthetic-bucket", config.bucket)
+        self.assertEqual("synthetic-operations", config.operations_table)
+
+    def test_rejects_missing_resource_configuration(self) -> None:
+        from intelligence.aws_runtime import AwsRuntimeConfig
+
+        with patch.dict(os.environ, {"AWS_REGION": "us-east-2"}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "APP_S3_BUCKET"):
+                AwsRuntimeConfig.from_environment()
+
+
+class ConditionalCheckFailed(Exception):
+    response = {"Error": {"Code": "ConditionalCheckFailedException"}}
+
+
+class FakeSqs:
+    def __init__(self, deliveries: list[dict]) -> None:
+        self.deliveries = deliveries
+        self.sent: list[dict] = []
+        self.deleted: list[dict] = []
+
+    def receive_message(self, **_kwargs):
+        return {"Messages": self.deliveries.pop(0) if self.deliveries else []}
+
+    def send_message(self, **kwargs):
+        self.sent.append(kwargs)
+
+    def delete_message(self, **kwargs):
+        self.deleted.append(kwargs)
+
+
+class FailingResultSqs(FakeSqs):
+    def send_message(self, **kwargs):
+        if kwargs["QueueUrl"] == "results":
+            raise RuntimeError("synthetic result queue outage")
+        super().send_message(**kwargs)
+
+
+class FakeS3:
+    def __init__(self) -> None:
+        self.reads = 0
+
+    def get_object(self, **_kwargs):
+        self.reads += 1
+
+        class Body:
+            @staticmethod
+            def read():
+                return b"%PDF-1.4\nMonthly income: 4000\nExpenses: 1000"
+
+        return {"Body": Body()}
+
+
+class FakeDynamo:
+    def __init__(self) -> None:
+        self.item: dict | None = None
+
+    def put_item(self, **kwargs):
+        if self.item is not None:
+            raise ConditionalCheckFailed()
+        self.item = kwargs["Item"].copy()
+
+    def get_item(self, **_kwargs):
+        return {"Item": self.item.copy()} if self.item else {}
+
+    def update_item(self, **kwargs):
+        token = kwargs["ExpressionAttributeValues"]
+        self.item.update(
+            {
+                "status": token[":completed"],
+                "resultJson": token[":result"],
+                "expiresAt": token[":expires"],
+            }
+        )
+
+
+class AwsExtractionWorkerTest(unittest.TestCase):
+    def setUp(self) -> None:
+        from intelligence.aws_runtime import AwsRuntimeConfig
+
+        self.config = AwsRuntimeConfig(
+            region="us-east-2",
+            bucket="synthetic-bucket",
+            requests_url="requests",
+            results_url="results",
+            operations_table="operations",
+        )
+        self.request = {
+            "schemaVersion": "1",
+            "messageId": "request-1",
+            "proposalId": "proposal-1",
+            "operationId": "operation-1",
+            "type": "EXTRACTION_REQUESTED",
+            "payload": {"documentRevision": 1, "s3ObjectKey": "proposal-1/document.pdf"},
+        }
+
+    def _delivery(self, receipt: str) -> list[dict]:
+        return [{"Body": json.dumps(self.request), "ReceiptHandle": receipt}]
+
+    def test_persists_ttl_and_reuses_completed_result_after_redelivery(self) -> None:
+        from intelligence.aws_runtime import AwsExtractionWorker
+
+        dynamodb = FakeDynamo()
+        s3 = FakeS3()
+        sqs = FakeSqs([self._delivery("first"), self._delivery("redelivery")])
+        worker = AwsExtractionWorker(self.config, s3, sqs, dynamodb, now=lambda: 1_000)
+
+        self.assertTrue(worker.process_one_request())
+        self.assertTrue(worker.process_one_request())
+
+        self.assertEqual(1, s3.reads)
+        self.assertEqual({"N": "87400"}, dynamodb.item["expiresAt"])
+        self.assertEqual({"S": "COMPLETED"}, dynamodb.item["status"])
+        self.assertEqual(2, len(sqs.sent))
+        self.assertEqual(json.loads(sqs.sent[0]["MessageBody"]), json.loads(sqs.sent[1]["MessageBody"]))
+        self.assertEqual(2, len(sqs.deleted))
+
+    def test_rejects_invalid_contract_before_accessing_aws_resources(self) -> None:
+        from intelligence.aws_runtime import AwsExtractionWorker
+
+        invalid = self.request | {"type": "UNEXPECTED"}
+        dynamodb = FakeDynamo()
+        s3 = FakeS3()
+        sqs = FakeSqs([[{"Body": json.dumps(invalid), "ReceiptHandle": "invalid"}]])
+        worker = AwsExtractionWorker(self.config, s3, sqs, dynamodb, now=lambda: 1_000)
+
+        with self.assertRaisesRegex(ValueError, "EXTRACTION_REQUESTED"):
+            worker.process_one_request()
+
+        self.assertIsNone(dynamodb.item)
+        self.assertEqual(0, s3.reads)
+        self.assertEqual([], sqs.sent)
+        self.assertEqual([], sqs.deleted)
+
+    def test_keeps_delivery_unacknowledged_when_result_publish_fails(self) -> None:
+        from intelligence.aws_runtime import AwsExtractionWorker
+
+        sqs = FailingResultSqs([self._delivery("publish-failure")])
+        worker = AwsExtractionWorker(self.config, FakeS3(), sqs, FakeDynamo(), now=lambda: 1_000)
+
+        with self.assertRaisesRegex(RuntimeError, "result queue outage"):
+            worker.process_one_request()
+
+        self.assertEqual([], sqs.deleted)

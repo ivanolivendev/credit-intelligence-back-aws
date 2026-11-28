@@ -1,0 +1,79 @@
+name: deploy-aws
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    if: ${{ vars.AWS_DEPLOY_ROLE_ARN != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-2
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+      - name: Build and publish immutable images
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          SHA: ${{ github.sha }}
+        run: |
+          docker build --tag "$REGISTRY/credit-intelligence-java:$SHA" backend-java
+          docker build --tag "$REGISTRY/credit-intelligence-python:$SHA" backend-python
+          docker push "$REGISTRY/credit-intelligence-java:$SHA"
+          docker push "$REGISTRY/credit-intelligence-python:$SHA"
+      - name: Record revisions for rollback
+        id: previous
+        run: |
+          echo "java_task=$(aws ecs describe-services --cluster credit-intelligence-cluster --services credit-intelligence-java --query 'services[0].taskDefinition' --output text)" >> "$GITHUB_OUTPUT"
+          echo "python_task=$(aws ecs describe-services --cluster credit-intelligence-cluster --services credit-intelligence-python --query 'services[0].taskDefinition' --output text)" >> "$GITHUB_OUTPUT"
+      - name: Register immutable Java task revision and deploy
+        id: java_deploy
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          SHA: ${{ github.sha }}
+        run: |
+          aws ecs describe-task-definition --task-definition credit-intelligence-java --query taskDefinition > java-task.json
+          JAVA_DIGEST=$(aws ecr describe-images --repository-name credit-intelligence-java --image-ids imageTag="$SHA" --query 'imageDetails[0].imageDigest' --output text)
+          jq --arg image "$REGISTRY/credit-intelligence-java@$JAVA_DIGEST" \
+            'del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy) | .containerDefinitions |= map(if .name == "java" then .image = $image else . end)' \
+            java-task.json > java-task-next.json
+          JAVA_TASK_ARN=$(aws ecs register-task-definition --cli-input-json file://java-task-next.json --query 'taskDefinition.taskDefinitionArn' --output text)
+          aws ecs update-service --cluster credit-intelligence-cluster --service credit-intelligence-java --task-definition "$JAVA_TASK_ARN" --force-new-deployment
+      - name: Register immutable Python task revision and deploy
+        id: python_deploy
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          SHA: ${{ github.sha }}
+        run: |
+          aws ecs describe-task-definition --task-definition credit-intelligence-python --query taskDefinition > python-task.json
+          PYTHON_DIGEST=$(aws ecr describe-images --repository-name credit-intelligence-python --image-ids imageTag="$SHA" --query 'imageDetails[0].imageDigest' --output text)
+          jq --arg image "$REGISTRY/credit-intelligence-python@$PYTHON_DIGEST" \
+            'del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy) | .containerDefinitions |= map(if .name == "python-worker" then .image = $image else . end)' \
+            python-task.json > python-task-next.json
+          PYTHON_TASK_ARN=$(aws ecs register-task-definition --cli-input-json file://python-task-next.json --query 'taskDefinition.taskDefinitionArn' --output text)
+          aws ecs update-service --cluster credit-intelligence-cluster --service credit-intelligence-python --task-definition "$PYTHON_TASK_ARN" --force-new-deployment
+      - name: Wait for fixed services
+        run: aws ecs wait services-stable --cluster credit-intelligence-cluster --services credit-intelligence-java credit-intelligence-python
+      - name: Verify deployed API smoke endpoint
+        env:
+          AWS_SMOKE_URL: ${{ vars.AWS_SMOKE_URL }}
+        run: |
+          test -n "$AWS_SMOKE_URL"
+          curl --fail --show-error --silent --retry 3 --retry-all-errors --max-time 15 "${AWS_SMOKE_URL%/}/actuator/health"
+      - name: Roll back services after a failed deployment check
+        if: ${{ failure() && steps.previous.outputs.java_task != '' && steps.previous.outputs.python_task != '' }}
+        env:
+          PREVIOUS_JAVA_TASK: ${{ steps.previous.outputs.java_task }}
+          PREVIOUS_PYTHON_TASK: ${{ steps.previous.outputs.python_task }}
+        run: |
+          aws ecs update-service --cluster credit-intelligence-cluster --service credit-intelligence-java --task-definition "$PREVIOUS_JAVA_TASK" --force-new-deployment
+          aws ecs update-service --cluster credit-intelligence-cluster --service credit-intelligence-python --task-definition "$PREVIOUS_PYTHON_TASK" --force-new-deployment
+          aws ecs wait services-stable --cluster credit-intelligence-cluster --services credit-intelligence-java credit-intelligence-python

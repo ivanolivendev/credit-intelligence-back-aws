@@ -17,6 +17,8 @@ htmlcov/
 .terraform/
 *.tfstate
 *.tfstate.*
+infra/terraform.tfvars
+infra/backend.hcl
 crash.log
 *.log
 *.jar

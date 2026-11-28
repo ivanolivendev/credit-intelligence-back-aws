@@ -3,7 +3,14 @@ project_name            = "credit-intelligence"
 rds_deletion_protection = true
 enable_nat_gateway      = false
 enable_api_edge         = false
+enable_private_aws_endpoints = false
+deploy_services              = false
+enable_github_oidc           = false
+enable_budget_alert          = false
+monthly_budget_limit_usd     = 30
 # Set both immutable ECR image digests and deploy_services=true only after an approved plan.
 # java_image      = "<account>.dkr.ecr.us-east-2.amazonaws.com/credit-intelligence-java@sha256:<digest>"
 # python_image    = "<account>.dkr.ecr.us-east-2.amazonaws.com/credit-intelligence-python@sha256:<digest>"
 # deploy_services = true
+# The alert destination is an operational choice; keep it only in ignored terraform.tfvars.
+# budget_alert_email = "owner@example.invalid"

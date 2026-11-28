@@ -18,8 +18,11 @@ Bedrock não recebe autorização nesta etapa. Sua policy só deve ser acrescent
 2. Configure uma identidade CLI de curta duração para essa mesma conta; não crie access keys permanentes para a automação.
 3. Copie `infra/terraform.tfvars.example` para um arquivo ignorado `terraform.tfvars`; mantenha `rds_deletion_protection = true`.
 4. Execute `terraform -chdir=infra plan -var-file=terraform.tfvars -out=tfplan` e revise a conta, recursos e eventuais replaces/destroys antes de aplicar.
-5. Aplique apenas o plano revisado. Nenhum service ECS é iniciado por este módulo: imagens imutáveis, configuração de produção, health endpoint e CI/OIDC são pré-requisitos do deploy de aplicações.
-6. Após o deploy de imagens, valide API, RDS, SQS/DLQ e logs usando somente PDF e identidades sintéticas.
+5. Antes do primeiro serviço, faça o bootstrap de state em `infra/state`, crie `backend.hcl` ignorado a partir do exemplo e migre o state para o bucket criptografado/versionado. O bootstrap e a migração também exigem revisão de plano.
+6. Publique as duas imagens com digest ECR imutável, escolha e aprove um caminho de egress, e então habilite `deploy_services`, os dois digests e somente os flags necessários no `terraform.tfvars` ignorado. A configuração falha se uma imagem não estiver fixada por digest ou se não houver NAT/endpoints privados.
+7. Para CI/CD, habilite `enable_github_oidc`, aplique o role resultante como variável de repositório `AWS_DEPLOY_ROLE_ARN` e configure `AWS_SMOKE_URL` com a URL pública do API Gateway. O workflow é restrito a `main`, registra os dois task definitions anteriores, valida `/actuator/health` e restaura ambos se a validação falhar. Não use access keys permanentes nem a role manual com `AdministratorAccess`.
+   O GitHub Actions é o dono das revisões posteriores das task definitions; Terraform cria a revisão inicial, mas ignora a alteração de `task_definition` nos services para não desfazer um rollout aprovado pelo CI.
+8. Após o deploy, valide API, RDS, SQS/DLQ e logs usando somente PDF e identidades sintéticas; só então mantenha a janela de demonstração pelo tempo necessário.
 
 ## Meta de custo de US$30/mês
 
@@ -27,6 +30,13 @@ Não é uma cotação nem teto garantido. A configuração padrão agora deixa `
 
 Uma jornada sempre ligada não cabe em US$30/mês dentro da arquitetura aprovada. Premissas de referência: duas tasks Fargate de 0,25 vCPU/0,5 GiB por 730h custam cerca de US$18; NAT em Ohio custa US$0,045/h mais US$0,045/GB (cerca de US$33 antes de dados); ALB e VPC Link adicionam custos horários. RDS, borda, logs, tráfego e Bedrock vêm além disso. A opção compatível para uma demonstração é habilitar borda e egress somente em uma janela curta e aprovada, sabendo que o Terraform não deve destruir recursos existentes automaticamente.
 
-Para manter a meta, não habilite `enable_nat_gateway` nem `enable_api_edge` sem uma estimativa revisada. Faça uma estimativa no AWS Pricing Calculator e configure Budget/alertas antes do apply. Bedrock, AMP/AMG e Consult Center permanecem fora do plano-base.
+Para manter a meta, não habilite `enable_nat_gateway`, `enable_private_aws_endpoints` nem `enable_api_edge` sem uma estimativa revisada. Em Ohio, o NAT custa US$0,045/h mais tráfego; cinco endpoints de interface custam aproximadamente US$36,50/mês antes de tráfego (US$0,01/h cada), portanto não cabem na base de US$30 junto com RDS. Duas tasks Fargate de 0,25 vCPU/0,5 GiB custam aproximadamente US$0,024685/h juntas (cerca de US$18,02/mês contínuas; cerca de US$0,20 por oito horas), antes de logs e tráfego. A opção econômica é uma janela curta com NAT e tasks; a opção de endpoints é a mais restrita para AWS, mas excede a meta se ficar contínua. Faça uma estimativa no AWS Pricing Calculator e configure Budget/alertas antes do apply. Bedrock, AMP/AMG e Consult Center permanecem fora do plano-base.
+
+## Roteiro de demonstração temporária
+
+1. Com conta, região, crédito e destinatário de alerta revalidados, aplique o state bootstrap e depois a fundação com `enable_budget_alert = true`.
+2. Publique as imagens por digest, habilite OIDC, `deploy_services = true`, `enable_api_edge = true` e, somente para a janela, `enable_nat_gateway = true`. Não habilite endpoints privados nessa opção econômica.
+3. Confirme que uma task Java e uma Python estão estáveis; valide `/actuator/health`, proposta sintética, SQS, worker, resultado, PostgreSQL e DLQ. Capture apenas IDs sintéticos e métricas/logs sem conteúdo de PDF.
+4. Ao fim da demonstração, não execute destruição automática. Primeiro registre custo, resultado e plano de limpeza; a proteção de exclusão do RDS exige revisão explícita antes de qualquer teardown.
 
 Referências: [NAT Gateway](https://aws.amazon.com/vpc/pricing/), [Fargate](https://aws.amazon.com/fargate/pricing/), [RDS PostgreSQL](https://aws.amazon.com/rds/postgresql/pricing/), [Bedrock](https://aws.amazon.com/bedrock/pricing/).
