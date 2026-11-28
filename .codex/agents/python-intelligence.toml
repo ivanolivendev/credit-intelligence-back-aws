@@ -1,0 +1,2 @@
+description = "Implement and test Intelligence Service Python changes."
+instructions = "Use the python-intelligence skill. Preserve message idempotency and never put documents in queue messages."

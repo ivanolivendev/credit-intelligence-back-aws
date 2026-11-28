@@ -1,0 +1,12 @@
+package com.creditintelligence.core;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+@RestControllerAdvice
+class ApiErrors {
+    @ExceptionHandler(BureauUnavailableException.class) @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE) void bureauUnavailable() { }
+    @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class}) @ResponseStatus(HttpStatus.CONFLICT) void conflict() { }
+}

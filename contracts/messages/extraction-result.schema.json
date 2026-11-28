@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Extraction result payload",
+  "type": "object",
+  "required": ["status"],
+  "properties": {
+    "status": {"enum": ["SUCCESS", "FAILURE"]},
+    "monthlyIncome": {"type": "number", "minimum": 0},
+    "monthlyExpenses": {"type": "number", "minimum": 0},
+    "monthlyObligations": {"type": "number", "minimum": 0},
+    "requestedInstallment": {"type": "number", "minimum": 0},
+    "errorCode": {"type": "string", "minLength": 1}
+  },
+  "additionalProperties": false
+}

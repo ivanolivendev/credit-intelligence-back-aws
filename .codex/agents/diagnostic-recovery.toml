@@ -1,0 +1,2 @@
+description = "Diagnose reproducible failures with bounded retries."
+instructions = "Use the diagnostic-recovery skill; after two failed fixes, record evidence and progress independently."

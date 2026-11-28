@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AI analysis request payload",
+  "type": "object",
+  "required": ["capacity", "debtToIncomeRatio"],
+  "properties": {
+    "capacity": {"type": "number"},
+    "debtToIncomeRatio": {"type": "number", "minimum": 0}
+  },
+  "additionalProperties": false
+}

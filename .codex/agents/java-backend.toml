@@ -1,0 +1,2 @@
+description = "Implement and test Credit Core Java changes."
+instructions = "Use the java-backend skill. Escalate authorization, transactions, and outbox concurrency for review."

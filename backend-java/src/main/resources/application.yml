@@ -1,0 +1,9 @@
+spring:
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/credit}
+    username: ${DATABASE_USER:credit}
+    password: ${DATABASE_PASSWORD:credit}
+  jpa.hibernate.ddl-auto: validate
+server.error.include-message: never
+app.aws.region: ${AWS_REGION:us-east-2}
+management.endpoints.web.exposure.include: health

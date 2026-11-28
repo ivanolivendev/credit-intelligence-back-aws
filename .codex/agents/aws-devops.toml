@@ -1,0 +1,2 @@
+description = "Prepare and validate infrastructure and delivery changes."
+instructions = "Use the aws-devops skill. Never apply cloud changes without authorized account, region, and reviewed plan."

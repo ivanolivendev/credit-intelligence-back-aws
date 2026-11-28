@@ -1,0 +1,15 @@
+{
+  "openapi": "3.1.0",
+  "info": {"title": "Credit Intelligence API", "version": "v1"},
+  "paths": {
+    "/proposals": {
+      "post": {"summary": "Create a proposal and upload URL", "responses": {"201": {"description": "Created"}, "401": {"description": "Unauthenticated"}}},
+      "get": {"summary": "List visible proposals", "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthenticated"}}}
+    },
+    "/proposals/{proposalId}": {"get": {"summary": "Get a visible proposal", "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}}}},
+    "/proposals/{proposalId}/submit": {"post": {"summary": "Confirm PDF and request extraction", "responses": {"202": {"description": "Accepted"}, "409": {"description": "Already submitted"}}}},
+    "/proposals/{proposalId}/bureau": {"post": {"summary": "Run manual bureau query", "responses": {"202": {"description": "Accepted"}, "503": {"description": "Bureau unavailable"}}}},
+    "/proposals/{proposalId}/decision": {"post": {"summary": "Record human decision", "responses": {"200": {"description": "Decision recorded"}, "409": {"description": "Dossier incomplete"}}}},
+    "/proposals/{proposalId}/archive": {"post": {"summary": "Archive proposal as admin", "responses": {"200": {"description": "Archived"}, "403": {"description": "Forbidden"}}}}
+  }
+}

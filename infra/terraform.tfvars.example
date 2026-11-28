@@ -1,0 +1,9 @@
+aws_region              = "us-east-2"
+project_name            = "credit-intelligence"
+rds_deletion_protection = true
+enable_nat_gateway      = false
+enable_api_edge         = false
+# Set both immutable ECR image digests and deploy_services=true only after an approved plan.
+# java_image      = "<account>.dkr.ecr.us-east-2.amazonaws.com/credit-intelligence-java@sha256:<digest>"
+# python_image    = "<account>.dkr.ecr.us-east-2.amazonaws.com/credit-intelligence-python@sha256:<digest>"
+# deploy_services = true
