@@ -460,6 +460,7 @@ data "aws_iam_policy_document" "github_deploy" {
   statement {
     actions = [
       "ecr:BatchCheckLayerAvailability",
+      "ecr:DescribeImages",
       "ecr:CompleteLayerUpload",
       "ecr:InitiateLayerUpload",
       "ecr:PutImage",
@@ -468,8 +469,15 @@ data "aws_iam_policy_document" "github_deploy" {
     resources = [aws_ecr_repository.java.arn, aws_ecr_repository.python.arn]
   }
   statement {
-    actions   = ["ecs:DescribeServices", "ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition", "ecs:UpdateService"]
+    actions   = ["ecs:DescribeServices", "ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition"]
     resources = ["*"]
+  }
+  statement {
+    actions = ["ecs:UpdateService"]
+    resources = [
+      "arn:aws:ecs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:service/${aws_ecs_cluster.this.name}/${local.name}-java",
+      "arn:aws:ecs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:service/${aws_ecs_cluster.this.name}/${local.name}-python",
+    ]
   }
   statement {
     actions   = ["iam:PassRole"]
@@ -522,6 +530,7 @@ locals {
       { name = "APP_SQS_REQUESTS_URL", value = aws_sqs_queue.requests.url },
       { name = "APP_SQS_RESULTS_URL", value = aws_sqs_queue.results.url },
       { name = "APP_DYNAMODB_TABLE", value = aws_dynamodb_table.operations.name },
+      { name = "APP_OPERATION_TTL_SECONDS", value = tostring(var.operation_ttl_seconds) },
     ]
     logConfiguration = {
       logDriver = "awslogs"
@@ -588,6 +597,7 @@ resource "aws_ecs_service" "java" {
     }
   }
   lifecycle {
+    ignore_changes = [task_definition]
     precondition {
       condition     = var.enable_nat_gateway || var.enable_private_aws_endpoints
       error_message = "ECS services require NAT or the approved private AWS endpoints for image pull, logs, queues and secrets."
@@ -607,6 +617,7 @@ resource "aws_ecs_service" "python" {
     assign_public_ip = false
   }
   lifecycle {
+    ignore_changes = [task_definition]
     precondition {
       condition     = var.enable_nat_gateway || var.enable_private_aws_endpoints
       error_message = "ECS services require NAT or the approved private AWS endpoints for image pull, logs, queues and secrets."

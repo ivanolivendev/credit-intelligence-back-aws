@@ -79,6 +79,15 @@ variable "monthly_budget_limit_usd" {
     error_message = "The monthly budget limit must be positive."
   }
 }
+variable "operation_ttl_seconds" {
+  type        = number
+  default     = 86400
+  description = "Retention for completed worker idempotency records; ECS injects this value into the Python worker."
+  validation {
+    condition     = var.operation_ttl_seconds > 0
+    error_message = "operation_ttl_seconds must be positive."
+  }
+}
 variable "tags" {
   type    = map(string)
   default = {}
