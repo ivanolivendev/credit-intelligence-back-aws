@@ -721,7 +721,7 @@ resource "aws_cognito_user_pool_client" "api" {
   name                = "${local.name}-api"
   user_pool_id        = aws_cognito_user_pool.analysts.id
   generate_secret     = false
-  explicit_auth_flows = ["ALLOW_USER_SRP_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"]
+  explicit_auth_flows = ["ALLOW_USER_SRP_AUTH", "ALLOW_USER_PASSWORD_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"]
 }
 resource "aws_cognito_user_group" "analyst" {
   user_pool_id = aws_cognito_user_pool.analysts.id

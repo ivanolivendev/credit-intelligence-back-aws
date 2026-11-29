@@ -53,13 +53,18 @@ class ApiSecurityConfiguration {
             throw new IllegalStateException("JWT issuer and audience are required when API security is enabled");
         }
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(issuer + "/.well-known/jwks.json").build();
-        OAuth2TokenValidator<Jwt> audienceValidator = token -> (token.getAudience().contains(audience)
-                        || audience.equals(token.getClaimAsString("client_id")))
+        OAuth2TokenValidator<Jwt> audienceValidator = token -> hasAcceptedAudience(token, audience)
                 ? OAuth2TokenValidatorResult.success()
                 : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "JWT audience is not accepted", null));
         decoder.setJwtValidator(new org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator<>(
                 List.of(JwtValidators.createDefaultWithIssuer(issuer), audienceValidator)));
         return decoder;
+    }
+
+    static boolean hasAcceptedAudience(Jwt token, String expectedAudience) {
+        List<String> audiences = token.getAudience();
+        return (audiences != null && audiences.contains(expectedAudience))
+                || expectedAudience.equals(token.getClaimAsString("client_id"));
     }
 }
 
