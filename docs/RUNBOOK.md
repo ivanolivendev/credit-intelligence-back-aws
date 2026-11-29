@@ -10,7 +10,7 @@
 - Conta-alvo `526808519005`, região `us-east-2`; state Terraform remoto ativo.
 - ECS Java e Python estão em `1/1`; RDS está `available`; health público da API foi observado como `UP`.
 - Cognito autenticado criou proposta sintética (`201`); o teste de autorização sem token retornou `401`.
-- Adapter Consult Center sandbox foi implantado. Falta repetir a rota autenticada do bureau com uma sessão Cognito autorizada.
+- Adapter Consult Center sandbox foi implantado; rota autenticada para proposta sintética retornou HTTP 202, `AVAILABLE` e referência `consult-center-4042`, sem registrar saída bruta do bureau.
 - Bedrock está implantado, mas a primeira inferência foi bloqueada pela verificação da conta AWS; não houve resposta gerada.
 - AMP/AMG/ADOT e exportação de traces não estão implantados. O rollback ECS e o deploy por GitHub OIDC também não foram exercitados.
 

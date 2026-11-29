@@ -6,7 +6,7 @@
 |---|---|---|
 | Base e API | Conta `526808519005`, região `us-east-2`; RDS disponível; serviços ECS Java/Python 1/1; API Gateway responde health `UP`. | Jornada cloud implantada; não exibir credenciais nem dados de clientes. |
 | Cognito e Credit Core | Access token Cognito do usuário sintético `analyst` foi aceito; `POST /proposals` retornou `201` e criou uma proposta `DRAFT` sintética. | Demonstra autenticação e gravação. Não há endpoint GET de listagem implementado. |
-| Consult Center | Adapter v3 sandbox está no ECS Java; fixture direta documentada com CPF sintético retornou HTTP 200. | Apresentar como integração de sandbox com dados estáticos; o smoke autenticado da rota ainda precisa ser repetido com sessão Cognito válida. |
+| Consult Center | Adapter v3 sandbox está no ECS Java; fixture direta documentada retornou HTTP 200; rota autenticada de proposta sintética retornou HTTP 202, `AVAILABLE` e referência segura `consult-center-4042`. | Apresentar como integração de sandbox com dados estáticos. O resultado é uma referência técnica, sem exibir dados brutos do bureau. |
 | Bedrock | Código e IAM do perfil Geo Nova Micro estão implantados; chamada de inferência pela task Python foi recusada durante verificação da conta AWS. | Apresentar arquitetura e fallback `EXPLANATION_UNAVAILABLE`; não apresentar texto gerado por IA como evidência. |
 | Qualidade | CI remoto aprovou contratos, Python, Java/Testcontainers, imagens e Terraform; os gates Java de mutation/quality e E2E também foram acrescentados e executados na branch. | Usar os checks da branch como evidência; não afirmar rollback ECS ou pipeline OIDC em produção. |
 | Observabilidade cloud | Correlação e métricas existem no código; AMP, AMG, ADOT e traces exportados não estão provisionados. | Mostrar somente métricas locais ou endpoints internos existentes, sem alegar dashboards/traces cloud. |
@@ -38,4 +38,4 @@
 
 ## Limites que devem ser ditos na entrevista
 
-LocalStack e o mock de Bedrock não são AWS/Bedrock reais. A base AWS, a API, Cognito e o deploy do adapter Consult Center estão comprovados conforme a tabela; a chamada de inferência Bedrock, o smoke autenticado da rota do bureau, AMP/AMG/ADOT e rollback ECS permanecem pendentes. Nunca demonstrar esses itens como concluídos antes da evidência indicada.
+LocalStack e o mock de Bedrock não são AWS/Bedrock reais. A base AWS, a API, Cognito e a chamada autenticada ao adapter Consult Center sandbox estão comprovados conforme a tabela; a chamada de inferência Bedrock, AMP/AMG/ADOT e rollback ECS permanecem pendentes. Nunca demonstrar esses itens como concluídos antes da evidência indicada.
