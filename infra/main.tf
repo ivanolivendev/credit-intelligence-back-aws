@@ -586,6 +586,7 @@ locals {
 resource "aws_ecs_task_definition" "java" {
   count                    = var.deploy_services ? 1 : 0
   family                   = "${local.name}-java"
+  skip_destroy             = true
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = "256"
