@@ -1,10 +1,10 @@
+import json
 import os
 import sys
 import unittest
-import json
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import patch
-
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend-python" / "src"))
@@ -34,13 +34,14 @@ class AwsRuntimeConfigTest(unittest.TestCase):
     def test_rejects_missing_resource_configuration(self) -> None:
         from intelligence.aws_runtime import AwsRuntimeConfig
 
-        with patch.dict(os.environ, {"AWS_REGION": "us-east-2"}, clear=True):
-            with self.assertRaisesRegex(RuntimeError, "APP_S3_BUCKET"):
-                AwsRuntimeConfig.from_environment()
+        with patch.dict(os.environ, {"AWS_REGION": "us-east-2"}, clear=True), self.assertRaisesRegex(
+            RuntimeError, "APP_S3_BUCKET"
+        ):
+            AwsRuntimeConfig.from_environment()
 
 
 class ConditionalCheckFailed(Exception):
-    response = {"Error": {"Code": "ConditionalCheckFailedException"}}
+    response: ClassVar[dict] = {"Error": {"Code": "ConditionalCheckFailedException"}}
 
 
 class FakeSqs:

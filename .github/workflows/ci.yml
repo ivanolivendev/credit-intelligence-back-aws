@@ -20,7 +20,10 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: { python-version: '3.11' }
-      - run: python -m unittest discover -s tests -p 'test_*.py'
+      - run: python -m pip install --disable-pip-version-check -e 'backend-python[test]'
+      - run: python -m ruff check backend-python/src tests
+      - run: PYTHONPATH=backend-python/src python -m coverage run --source=backend-python/src -m unittest discover -s tests -p 'test_*.py'
+      - run: python -m coverage report --fail-under=70
   java-unit:
     runs-on: ubuntu-latest
     steps:
