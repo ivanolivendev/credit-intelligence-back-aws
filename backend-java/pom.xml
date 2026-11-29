@@ -29,6 +29,18 @@
     <plugins>
       <plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin>
       <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId><configuration><includes><include>**/*Test.java</include><include>**/*IT.java</include></includes></configuration></plugin>
+      <plugin>
+        <groupId>org.pitest</groupId><artifactId>pitest-maven</artifactId><version>1.17.4</version>
+        <dependencies>
+          <dependency><groupId>org.pitest</groupId><artifactId>pitest-junit5-plugin</artifactId><version>1.2.3</version></dependency>
+        </dependencies>
+        <configuration>
+          <targetClasses><param>com.creditintelligence.core.FinancialAnalysis</param></targetClasses>
+          <targetTests><param>com.creditintelligence.core.FinancialAnalysisTest</param></targetTests>
+          <mutationThreshold>65</mutationThreshold>
+          <timestampedReports>false</timestampedReports>
+        </configuration>
+      </plugin>
     </plugins>
   </build>
 </project>

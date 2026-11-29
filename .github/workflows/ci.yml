@@ -33,6 +33,21 @@ jobs:
       - run: cd backend-java && mvn -q test
         env:
           DOCKER_HOST: unix:///var/run/docker.sock
+  java-mutation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: '21', cache: maven }
+      - run: cd backend-java && mvn -q org.pitest:pitest-maven:mutationCoverage
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.11' }
+      - run: python -m pip install --disable-pip-version-check -e 'backend-python[test]'
+      - run: python scripts/harness.py e2e
   containers:
     runs-on: ubuntu-latest
     steps:

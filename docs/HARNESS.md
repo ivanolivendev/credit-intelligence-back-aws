@@ -19,9 +19,9 @@ Não criar oitava skill de monitoramento do saldo de tokens (explicitamente desc
 - lint: Checkstyle/Ruff e arquitetura
 - quality: cobertura/complexidade/ArchUnit
 - mutation: PIT em job separado
-- e2e: jornada API
+- e2e: jornada API local Java → SQS → Python → SQS → Java
 - smoke-aws: validação pós-deploy com dados sintéticos
-- infra-plan: Terraform fmt/validate/plan; apply separado e autorizado
+- infra-plan: Terraform fmt/init/validate offline; o plano autenticado e apply permanecem separados e autorizados
 Usar scripts do repositório como única interface e reutilizá-los no CI. A interface reproduzível é `scripts/harness.py`: no Windows, execute `powershell -ExecutionPolicy Bypass -File scripts/harness.ps1 <comando>`; em Linux/macOS, `scripts/harness.sh <comando>`. `integration` inicia o LocalStack por Docker e usa a `.venv` local; `unit` usa Docker apenas para o Maven isolado. Os comandos que requerem Docker, Terraform ou AWS falham claramente se a ferramenta não estiver presente.
 
 ## Guardrails

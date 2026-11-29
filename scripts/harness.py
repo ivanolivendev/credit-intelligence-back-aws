@@ -15,8 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def run(command: list[str]) -> None:
-    result = subprocess.run(command, cwd=ROOT, check=False)
+def run(command: list[str], cwd: Path = ROOT) -> None:
+    result = subprocess.run(command, cwd=cwd, check=False)
     if result.returncode:
         raise SystemExit(result.returncode)
 
@@ -72,6 +72,23 @@ def unavailable(name: str) -> None:
         raise SystemExit(f"{name} is not installed; see docs/HARNESS.md")
 
 
+def terraform() -> str:
+    installed = shutil.which("terraform")
+    bundled = ROOT / ".tools" / "terraform-1.10.5" / "terraform.exe"
+    if installed:
+        return installed
+    if bundled.exists():
+        return str(bundled)
+    raise SystemExit("terraform is not installed; see docs/HARNESS.md")
+
+
+def test_python() -> str:
+    for candidate in (ROOT / ".venv" / "Scripts" / "python.exe", ROOT / ".venv" / "bin" / "python"):
+        if candidate.exists():
+            return str(candidate)
+    return sys.executable
+
+
 def integration() -> None:
     unavailable("docker")
     run(["docker", "compose", "up", "-d", "localstack"])
@@ -86,12 +103,9 @@ def integration() -> None:
             time.sleep(1)
     else:
         raise SystemExit("LocalStack did not become ready")
-    environment = ROOT / ".venv" / "Scripts" / "python.exe"
-    if not environment.exists():
-        raise SystemExit("Python virtual environment is missing; run bootstrap setup")
     env = __import__("os").environ.copy()
     env["LOCALSTACK_ENDPOINT"] = "http://localhost:4566"
-    result = subprocess.run([str(environment), "-m", "unittest", "tests/integration/localstack_integration.py"], cwd=ROOT, env=env, check=False)
+    result = subprocess.run([test_python(), "-m", "unittest", "tests/integration/localstack_integration.py"], cwd=ROOT, env=env, check=False)
     if result.returncode:
         raise SystemExit(result.returncode)
 
@@ -125,13 +139,36 @@ def full_integration() -> None:
             raise SystemExit("Java service did not become ready")
         env = __import__("os").environ.copy()
         env.update({"LOCALSTACK_ENDPOINT": "http://localhost:4566", "JOURNEY_PORT": "18080"})
-        result = subprocess.run([str(ROOT / ".venv" / "Scripts" / "python.exe"), "tests/integration/java_python_journey.py"], cwd=ROOT, env=env, check=False)
+        result = subprocess.run([test_python(), "tests/integration/java_python_journey.py"], cwd=ROOT, env=env, check=False)
         if result.returncode:
             raise SystemExit(result.returncode)
     finally:
         subprocess.run(["docker", "logs", "--tail", "100", "credit-intelligence-java-journey"], check=False)
         subprocess.run(["docker", "rm", "-f", "credit-intelligence-java-journey"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         run(["docker", "compose", "down"])
+
+
+def e2e() -> None:
+    """Exercise the public local API across Java, queues, Python, and persistence."""
+    full_integration()
+
+
+def infra_plan() -> None:
+    """Validate both Terraform modules without creating or querying cloud resources."""
+    binary = terraform()
+    for module in (ROOT / "infra", ROOT / "infra" / "state"):
+        run([binary, f"-chdir={module}", "fmt", "-check"])
+        run([binary, f"-chdir={module}", "init", "-backend=false", "-input=false"])
+        run([binary, f"-chdir={module}", "validate"])
+    print("infra-plan: offline validation passed; authenticated plan remains a separate AWS-authorized operation")
+
+
+def mutation() -> None:
+    """Run the focused Java mutation gate without needing a Docker daemon."""
+    maven = ROOT / ".tools" / "apache-maven-3.9.9" / "bin" / "mvn.cmd"
+    if not maven.exists():
+        raise SystemExit("isolated Maven is missing; see docs/HARNESS.md")
+    run([str(maven), "-q", "org.pitest:pitest-maven:mutationCoverage"], ROOT / "backend-java")
 
 
 def compose_up() -> None:
@@ -163,17 +200,17 @@ def main() -> None:
     elif command == "down":
         compose_down()
     elif command == "e2e":
-        unavailable("docker")
+        e2e()
     elif command == "integration":
         integration()
     elif command == "full-integration":
         full_integration()
     elif command == "infra-plan":
-        unavailable("terraform")
+        infra_plan()
+    elif command == "mutation":
+        mutation()
     elif command == "smoke-aws":
         unavailable("aws")
-    else:
-        print(f"{command}: no language sources are present yet")
 
 
 if __name__ == "__main__":
