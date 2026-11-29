@@ -723,6 +723,7 @@ locals {
       { name = "OTEL_SERVICE_NAME", value = "intelligence-worker" },
       { name = "OTEL_EXPORTER_OTLP_ENDPOINT", value = "http://127.0.0.1:4317" },
       { name = "OTEL_EXPORTER_OTLP_PROTOCOL", value = "grpc" },
+      { name = "OTEL_TRACES_EXPORTER", value = "otlp" },
       { name = "OTEL_TRACES_SAMPLER", value = "parentbased_traceidratio" },
       { name = "OTEL_TRACES_SAMPLER_ARG", value = "0.01" },
       { name = "OTEL_PROPAGATORS", value = "tracecontext,xray" },
