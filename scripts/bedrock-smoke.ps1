@@ -1,4 +1,5 @@
 param(
+    [string]$ExistingProposalId,
     [ValidateRange(60, 300)]
     [int]$TimeoutSeconds = 180
 )
@@ -121,28 +122,35 @@ try {
     }
     $headers = @{ Authorization = "Bearer $accessToken"; 'X-Correlation-Id' = [guid]::NewGuid().ToString() }
 
-    $stage = 'Synthetic fixture upload'
-    $fixture = Join-Path $PSScriptRoot '..\contracts\fixtures\synthetic-credit-application.pdf'
-    if (-not (Test-Path -LiteralPath $fixture)) {
-        throw 'The checked-in synthetic PDF fixture is missing.'
-    }
-    $createdObjectKey = "proposals/synthetic/bedrock-smoke/$([guid]::NewGuid().ToString('N')).pdf"
-    $null = & aws s3 cp $fixture "s3://$bucket/$createdObjectKey" --region $region --profile $profile 2>$null
-    if ($LASTEXITCODE -ne 0) {
-        throw 'Could not upload the synthetic fixture to the approved bucket.'
-    }
+    if ($ExistingProposalId) {
+        if ($ExistingProposalId -notmatch '^[0-9a-fA-F-]{36}$') {
+            throw 'ExistingProposalId must be a proposal UUID.'
+        }
+        $proposalId = $ExistingProposalId
+    } else {
+        $stage = 'Synthetic fixture upload'
+        $fixture = Join-Path $PSScriptRoot '..\contracts\fixtures\synthetic-credit-application.pdf'
+        if (-not (Test-Path -LiteralPath $fixture)) {
+            throw 'The checked-in synthetic PDF fixture is missing.'
+        }
+        $createdObjectKey = "proposals/synthetic/bedrock-smoke/$([guid]::NewGuid().ToString('N')).pdf"
+        $null = & aws s3 cp $fixture "s3://$bucket/$createdObjectKey" --region $region --profile $profile 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Could not upload the synthetic fixture to the approved bucket.'
+        }
 
-    $stage = 'Synthetic proposal creation'
-    $proposal = Invoke-RestMethod -UseBasicParsing -Method Post -Uri "$api/proposals" `
-        -Headers $headers -ContentType 'application/json' `
-        -Body (@{ documentKey = $createdObjectKey } | ConvertTo-Json -Compress)
-    $proposalId = $proposal.proposalId
-    if ([string]::IsNullOrWhiteSpace($proposalId)) {
-        throw 'The API did not return a proposal ID.'
-    }
+        $stage = 'Synthetic proposal creation'
+        $proposal = Invoke-RestMethod -UseBasicParsing -Method Post -Uri "$api/proposals" `
+            -Headers $headers -ContentType 'application/json' `
+            -Body (@{ documentKey = $createdObjectKey } | ConvertTo-Json -Compress)
+        $proposalId = $proposal.proposalId
+        if ([string]::IsNullOrWhiteSpace($proposalId)) {
+            throw 'The API did not return a proposal ID.'
+        }
 
-    $stage = 'Extraction submit'
-    $null = Invoke-RestMethod -UseBasicParsing -Method Post -Uri "$api/proposals/$proposalId/submit" -Headers $headers
+        $stage = 'Extraction submit'
+        $null = Invoke-RestMethod -UseBasicParsing -Method Post -Uri "$api/proposals/$proposalId/submit" -Headers $headers
+    }
     $stage = 'Extraction worker'
     $extractKey = @{ operationRevision = @{ S = "extract-$proposalId-r1#1" } } | ConvertTo-Json -Compress -Depth 4
     $extractRecord = $null
