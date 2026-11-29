@@ -40,6 +40,16 @@ jobs:
       - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: '21', cache: maven }
       - run: cd backend-java && mvn -q test-compile org.pitest:pitest-maven:mutationCoverage
+  java-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: '21', cache: maven }
+      - run: docker info
+      - run: cd backend-java && mvn -q verify
+        env:
+          DOCKER_HOST: unix:///var/run/docker.sock
   e2e:
     runs-on: ubuntu-latest
     steps:
