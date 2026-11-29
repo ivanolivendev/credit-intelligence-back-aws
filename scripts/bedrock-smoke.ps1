@@ -1,7 +1,7 @@
 param(
     [string]$ExistingProposalId,
     [ValidateRange(60, 300)]
-    [int]$TimeoutSeconds = 180
+    [int]$TimeoutSeconds = 300
 )
 
 $ErrorActionPreference = 'Stop'
