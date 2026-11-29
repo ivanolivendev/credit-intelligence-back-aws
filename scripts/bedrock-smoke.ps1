@@ -143,6 +143,7 @@ try {
 
     $stage = 'Extraction submit'
     $null = Invoke-RestMethod -UseBasicParsing -Method Post -Uri "$api/proposals/$proposalId/submit" -Headers $headers
+    $stage = 'Extraction worker'
     $extractKey = @{ operationRevision = @{ S = "extract-$proposalId-r1#1" } } | ConvertTo-Json -Compress -Depth 4
     $extractRecord = $null
     $attempts = [Math]::Ceiling($TimeoutSeconds / 3)
@@ -161,7 +162,7 @@ try {
         throw 'Synthetic PDF extraction did not complete successfully before timeout.'
     }
 
-    $stage = 'Deterministic analysis and Bedrock enqueue'
+    $stage = 'Proposal analysis request'
     $analysisBody = @{
         monthlyIncome = 5000
         monthlyExpenses = 1200
