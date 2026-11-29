@@ -11,7 +11,11 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 class ProposalControllerRestTest {
     private final PersistentProposalService proposals = mock(PersistentProposalService.class);
-    private final MockMvc api = MockMvcBuilders.standaloneSetup(new ProposalController(proposals, new SandboxCreditBureau())).setControllerAdvice(new ApiErrors()).addFilters(new CorrelationIdFilter()).build();
+    private final CreditBureauPort bureau = proposalId -> {
+        if (proposalId.startsWith("unavailable-")) throw new BureauUnavailableException();
+        return new BureauResult("AVAILABLE", "consult-center-4042");
+    };
+    private final MockMvc api = MockMvcBuilders.standaloneSetup(new ProposalController(proposals, bureau)).setControllerAdvice(new ApiErrors()).addFilters(new CorrelationIdFilter()).build();
     @Test void accepts_sandbox_bureau_request() throws Exception { api.perform(post("/proposals/proposal-1/bureau")).andExpect(status().isAccepted()); }
     @Test void maps_bureau_unavailability_to_503() throws Exception { api.perform(post("/proposals/unavailable-1/bureau")).andExpect(status().isServiceUnavailable()); }
     @Test void exposes_analysis_without_automatic_decision() throws Exception { when(proposals.analyze(any(), anyString(), any())).thenReturn(new FinancialAnalysis(new java.math.BigDecimal("3000.00"), new java.math.BigDecimal("2000.00"), new java.math.BigDecimal("0.3600"), null)); api.perform(post("/proposals/00000000-0000-0000-0000-000000000001/analyze").header("X-Analyst", "a").contentType("application/json").content("{\"monthlyIncome\":5000,\"monthlyExpenses\":1200,\"monthlyObligations\":800,\"requestedInstallment\":1000}")).andExpect(status().isOk()).andExpect(jsonPath("$.decision").value(org.hamcrest.Matchers.nullValue())); }
