@@ -14,6 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.11' }
       - uses: aws-actions/configure-aws-credentials@v5
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
@@ -24,11 +26,7 @@ jobs:
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
           SHA: ${{ github.sha }}
-        run: |
-          docker build --tag "$REGISTRY/credit-intelligence-java:$SHA" backend-java
-          docker build --tag "$REGISTRY/credit-intelligence-python:$SHA" backend-python
-          docker push "$REGISTRY/credit-intelligence-java:$SHA"
-          docker push "$REGISTRY/credit-intelligence-python:$SHA"
+        run: python scripts/publish_ecr_images.py
       - name: Record revisions for rollback
         id: previous
         run: |
