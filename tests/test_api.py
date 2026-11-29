@@ -21,6 +21,15 @@ class IntelligenceApiTest(unittest.TestCase):
         self.assertEqual(200, response.status_code)
         self.assertEqual({"status": "UP"}, response.json())
 
+    def test_exposes_prometheus_metrics_and_propagates_correlation_id(self) -> None:
+        response = self.client.get("/health", headers={"X-Correlation-Id": "synthetic-operation-1"})
+        metrics = self.client.get("/metrics")
+
+        self.assertEqual("synthetic-operation-1", response.headers["X-Correlation-Id"])
+        self.assertEqual(200, metrics.status_code)
+        self.assertIn("intelligence_http_requests_total", metrics.text)
+        self.assertIn("intelligence_http_request_duration_seconds", metrics.text)
+
     def test_rejects_malformed_extraction_request(self) -> None:
         response = self.client.post("/local/extractions", json={"proposalId": "synthetic-1"})
 

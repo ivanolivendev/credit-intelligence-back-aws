@@ -9,4 +9,4 @@ app.aws.region: ${AWS_REGION:us-east-2}
 app.security.enabled: ${APP_SECURITY_ENABLED:false}
 app.security.issuer: ${APP_SECURITY_ISSUER:}
 app.security.audience: ${APP_SECURITY_AUDIENCE:}
-management.endpoints.web.exposure.include: health
+management.endpoints.web.exposure.include: health,prometheus
