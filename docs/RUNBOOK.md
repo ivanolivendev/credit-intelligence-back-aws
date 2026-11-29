@@ -17,4 +17,8 @@
 
 Antes de qualquer alteração AWS, confirme identidade, região, plano, duração e custo. Consulte `AWS_DEPLOYMENT.md` para limites e sequência da janela. Não use `terraform destroy` como limpeza automática: RDS tem proteção contra exclusão e qualquer teardown exige plano revisado que preserve dados necessários.
 
+### Dashboard local da POC
+
+Quando AWS Managed Grafana estiver bloqueado pela Organizations, o dashboard pode ser visualizado no Grafana OSS local conectado ao AMP existente. Inicie com `powershell -ExecutionPolicy Bypass -File scripts/local-grafana.ps1 start`; confirme com o próprio comando que a consulta PromQL `up` retorna os jobs `credit-core` e `intelligence-worker`. Abra o endereço local informado pelo script. Para parar o processo depois da demonstração, execute `powershell -ExecutionPolicy Bypass -File scripts/local-grafana.ps1 stop`. O Grafana liga somente em loopback (`127.0.0.1`) e usa permissões de leitura; AMP e os demais recursos AWS continuam gerando custos de uso.
+
 O Cost Explorer consultado em 29/11/2026 para novembro retornou apenas valores zero e não listou serviços horários já ativos. Como os dados podem estar em atraso ou a visão da conta pode ser limitada, não use esse retorno como custo real. Confira o Billing/Cost Explorer novamente após a consolidação do período e antes de prolongar a janela.
