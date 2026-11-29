@@ -39,4 +39,8 @@ Para manter a meta, não habilite `enable_nat_gateway`, `enable_private_aws_endp
 3. Confirme que uma task Java e uma Python estão estáveis; valide `/actuator/health`, proposta sintética, SQS, worker, resultado, PostgreSQL e DLQ. Capture apenas IDs sintéticos e métricas/logs sem conteúdo de PDF.
 4. Ao fim da demonstração, não execute destruição automática. Primeiro registre custo, resultado e plano de limpeza; a proteção de exclusão do RDS exige revisão explícita antes de qualquer teardown.
 
+## Incremento de observabilidade AWS
+
+AMP/AMG/ADOT não fazem parte da infraestrutura ativa. O Amazon Managed Grafana exige pelo menos uma licença Editor por workspace, atualmente US$9 por usuário ativo/mês; o AMP cobra por amostras ingeridas, armazenamento e consultas, portanto o custo depende da cardinalidade e frequência de scrape. Um coletor ADOT como sidecar também pode exigir aumentar CPU/memória das tasks Fargate. Antes de ativar, medir séries locais, usar intervalo de scrape conservador, revisar `terraform plan` e o custo agregado da janela. Referências atuais: [preço do Amazon Managed Grafana](https://aws.amazon.com/grafana/pricing/) e [preço do Amazon Managed Service for Prometheus](https://aws.amazon.com/prometheus/pricing/).
+
 Referências: [NAT Gateway](https://aws.amazon.com/vpc/pricing/), [Fargate](https://aws.amazon.com/fargate/pricing/), [RDS PostgreSQL](https://aws.amazon.com/rds/postgresql/pricing/), [Bedrock](https://aws.amazon.com/bedrock/pricing/).
