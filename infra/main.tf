@@ -305,13 +305,15 @@ resource "aws_db_instance" "postgres" {
   manage_master_user_password = true
   storage_encrypted           = true
   publicly_accessible         = false
-  backup_retention_period     = 7
-  deletion_protection         = var.rds_deletion_protection
-  skip_final_snapshot         = false
-  final_snapshot_identifier   = "${local.name}-final"
-  db_subnet_group_name        = aws_db_subnet_group.postgres.name
-  vpc_security_group_ids      = [aws_security_group.rds.id]
-  copy_tags_to_snapshot       = true
+  # The target account is currently on AWS Free Tier, which permits one day.
+  # Point-in-time backup stays enabled while remaining deployable in that plan.
+  backup_retention_period   = 1
+  deletion_protection       = var.rds_deletion_protection
+  skip_final_snapshot       = false
+  final_snapshot_identifier = "${local.name}-final"
+  db_subnet_group_name      = aws_db_subnet_group.postgres.name
+  vpc_security_group_ids    = [aws_security_group.rds.id]
+  copy_tags_to_snapshot     = true
 }
 
 resource "aws_ecr_repository" "java" {
