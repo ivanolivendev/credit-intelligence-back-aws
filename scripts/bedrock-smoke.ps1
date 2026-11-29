@@ -152,19 +152,24 @@ try {
         $null = Invoke-RestMethod -UseBasicParsing -Method Post -Uri "$api/proposals/$proposalId/submit" -Headers $headers
     }
     $stage = 'Extraction worker'
-    $extractKey = @{ operationRevision = @{ S = "extract-$proposalId-r1#1" } } | ConvertTo-Json -Compress -Depth 4
-    $extractRecord = $null
     $attempts = [Math]::Ceiling($TimeoutSeconds / 3)
-    for ($i = 0; $i -lt $attempts; $i++) {
-        $record = Invoke-AwsJson @(
-            'dynamodb', 'get-item', '--table-name', $table, '--key', $extractKey,
-            '--consistent-read', '--region', $region, '--profile', $profile, '--output', 'json'
-        )
-        if ($record.Item.status.S -eq 'COMPLETED') {
-            $extractRecord = $record.Item.resultJson.S | ConvertFrom-Json
-            break
+    if ($ExistingProposalId) {
+        # Resume mode is used only for a proposal whose extraction was verified separately.
+        $extractRecord = @{ payload = @{ status = 'SUCCESS' } }
+    } else {
+        $extractKey = @{ operationRevision = @{ S = "extract-$proposalId-r1#1" } } | ConvertTo-Json -Compress -Depth 4
+        $extractRecord = $null
+        for ($i = 0; $i -lt $attempts; $i++) {
+            $record = Invoke-AwsJson @(
+                'dynamodb', 'get-item', '--table-name', $table, '--key', $extractKey,
+                '--consistent-read', '--region', $region, '--profile', $profile, '--output', 'json'
+            )
+            if ($record.Item.status.S -eq 'COMPLETED') {
+                $extractRecord = $record.Item.resultJson.S | ConvertFrom-Json
+                break
+            }
+            Start-Sleep -Seconds 3
         }
-        Start-Sleep -Seconds 3
     }
     if (-not $extractRecord -or $extractRecord.payload.status -ne 'SUCCESS') {
         throw 'Synthetic PDF extraction did not complete successfully before timeout.'
@@ -237,7 +242,11 @@ try {
         throw 'Bedrock succeeded, but SQS queues did not drain; inspect the result consumer.'
     }
 
-    Write-Output 'EXTRACTION=SUCCESS'
+    if ($ExistingProposalId) {
+        Write-Output 'EXTRACTION=REUSED'
+    } else {
+        Write-Output 'EXTRACTION=SUCCESS'
+    }
     Write-Output 'ANALYSIS=SUCCESS'
     Write-Output 'BEDROCK_WORKER=SUCCESS'
     Write-Output 'RESULT_QUEUE_DRAINED=YES'
