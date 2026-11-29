@@ -168,7 +168,7 @@ def mutation() -> None:
     maven = ROOT / ".tools" / "apache-maven-3.9.9" / "bin" / "mvn.cmd"
     if not maven.exists():
         raise SystemExit("isolated Maven is missing; see docs/HARNESS.md")
-    run([str(maven), "-q", "org.pitest:pitest-maven:mutationCoverage"], ROOT / "backend-java")
+    run([str(maven), "-q", "test-compile", "org.pitest:pitest-maven:mutationCoverage"], ROOT / "backend-java")
 
 
 def compose_up() -> None:

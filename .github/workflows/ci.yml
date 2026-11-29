@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: '21', cache: maven }
-      - run: cd backend-java && mvn -q org.pitest:pitest-maven:mutationCoverage
+      - run: cd backend-java && mvn -q test-compile org.pitest:pitest-maven:mutationCoverage
   e2e:
     runs-on: ubuntu-latest
     steps:
