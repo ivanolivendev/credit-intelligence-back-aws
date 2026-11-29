@@ -64,6 +64,20 @@ variable "github_repository" {
   type        = string
   default     = "ivanolivendev/credit-intelligence-back-aws"
   description = "Repository allowed to assume the application deployment role from main."
+  validation {
+    condition     = can(regex("^[^/]+/[^/]+$", var.github_repository))
+    error_message = "github_repository must use owner/repository form."
+  }
+}
+variable "github_owner_id" {
+  type        = string
+  default     = "133616314"
+  description = "Immutable GitHub owner ID used in the Actions OIDC subject claim."
+}
+variable "github_repository_id" {
+  type        = string
+  default     = "1474837007"
+  description = "Immutable GitHub repository ID used in the Actions OIDC subject claim."
 }
 variable "enable_budget_alert" {
   type        = bool

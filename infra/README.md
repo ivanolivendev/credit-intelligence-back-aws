@@ -13,7 +13,7 @@ One egress route is required before services can be created:
 
 The settings may coexist only when a separately approved external sandbox needs NAT. Do not enable either path for an idle foundation.
 
-`enable_github_oidc = true` creates an Actions OIDC provider and a deployment role restricted to `ivanolivendev/credit-intelligence-back-aws` on `main`. It can push only the two ECR repositories and register/update the two ECS task services; it cannot manage Terraform or assume task roles except through narrowly scoped `iam:PassRole`.
+`enable_github_oidc = true` creates an Actions OIDC provider and a deployment role restricted to the immutable GitHub subject `repo:ivanolivendev@133616314/credit-intelligence-back-aws@1474837007:ref:refs/heads/main`. It can push only the two ECR repositories and register/update the two ECS task services; `iam:PassRole` is limited to the application task roles and the ECS task service. It cannot manage Terraform.
 
 `enable_budget_alert = true` creates 80% actual and 100% forecast notifications. It intentionally fails planning without a non-empty `budget_alert_email`; the recipient must be supplied only in ignored `terraform.tfvars` after operational approval.
 
