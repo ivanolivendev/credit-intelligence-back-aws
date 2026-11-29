@@ -579,6 +579,7 @@ locals {
       { name = "APP_DYNAMODB_TABLE", value = aws_dynamodb_table.operations.name },
       { name = "APP_OPERATION_TTL_SECONDS", value = tostring(var.operation_ttl_seconds) },
       { name = "APP_BEDROCK_MODEL_ID", value = var.bedrock_model_arn },
+      { name = "APP_METRICS_PORT", value = "9464" },
     ]
     logConfiguration = {
       logDriver = "awslogs"

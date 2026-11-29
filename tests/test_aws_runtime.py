@@ -146,12 +146,17 @@ class AwsExtractionWorkerTest(unittest.TestCase):
 
     def test_persists_ttl_and_reuses_completed_result_after_redelivery(self) -> None:
         from intelligence.aws_runtime import AwsExtractionWorker
+        from prometheus_client import REGISTRY
 
         dynamodb = FakeDynamo()
         s3 = FakeS3()
         sqs = FakeSqs([self._delivery("first"), self._delivery("redelivery")])
         worker = AwsExtractionWorker(self.config, s3, sqs, dynamodb, now=lambda: 1_000)
 
+        before = REGISTRY.get_sample_value(
+            "intelligence_worker_messages_total",
+            {"message_type": "EXTRACTION_REQUESTED", "outcome": "success"},
+        ) or 0
         self.assertTrue(worker.process_one_request())
         self.assertTrue(worker.process_one_request())
 
@@ -161,6 +166,11 @@ class AwsExtractionWorkerTest(unittest.TestCase):
         self.assertEqual(2, len(sqs.sent))
         self.assertEqual(json.loads(sqs.sent[0]["MessageBody"]), json.loads(sqs.sent[1]["MessageBody"]))
         self.assertEqual(2, len(sqs.deleted))
+        after = REGISTRY.get_sample_value(
+            "intelligence_worker_messages_total",
+            {"message_type": "EXTRACTION_REQUESTED", "outcome": "success"},
+        )
+        self.assertEqual(before + 2, after)
 
     def test_rejects_invalid_contract_before_accessing_aws_resources(self) -> None:
         from intelligence.aws_runtime import AwsExtractionWorker

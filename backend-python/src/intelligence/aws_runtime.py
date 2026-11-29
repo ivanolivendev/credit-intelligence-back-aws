@@ -15,10 +15,21 @@ from dataclasses import dataclass
 from typing import Any
 
 from botocore.exceptions import BotoCoreError
+from prometheus_client import Counter, Histogram, start_http_server
 
 from intelligence.service import ExtractionService, InMemoryObjectStore
 
 LOGGER = logging.getLogger(__name__)
+WORKER_MESSAGES = Counter(
+    "intelligence_worker_messages_total",
+    "Messages handled by the Intelligence Service worker",
+    ("message_type", "outcome"),
+)
+WORKER_DURATION = Histogram(
+    "intelligence_worker_message_duration_seconds",
+    "Worker message processing duration in seconds",
+    ("message_type",),
+)
 
 
 @dataclass(frozen=True)
@@ -111,11 +122,25 @@ class AwsExtractionWorker:
             return False
 
         delivery = messages[0]
-        request = json.loads(delivery["Body"])
-        self._validate_request(request)
-        result = self._process(request)
-        self.sqs.send_message(QueueUrl=self.config.results_url, MessageBody=json.dumps(result))
-        self.sqs.delete_message(QueueUrl=self.config.requests_url, ReceiptHandle=delivery["ReceiptHandle"])
+        started = time.perf_counter()
+        request: Any = None
+        outcome = "retry"
+        message_type = "unknown"
+        try:
+            request = json.loads(delivery["Body"])
+            if isinstance(request, dict) and request.get("type") in {"EXTRACTION_REQUESTED", "AI_ANALYSIS_REQUESTED"}:
+                message_type = request["type"]
+            self._validate_request(request)
+            result = self._process(request)
+            self.sqs.send_message(QueueUrl=self.config.results_url, MessageBody=json.dumps(result))
+            self.sqs.delete_message(QueueUrl=self.config.requests_url, ReceiptHandle=delivery["ReceiptHandle"])
+            outcome = "success"
+        except Exception:
+            WORKER_MESSAGES.labels(message_type, outcome).inc()
+            WORKER_DURATION.labels(message_type).observe(time.perf_counter() - started)
+            raise
+        WORKER_MESSAGES.labels(message_type, outcome).inc()
+        WORKER_DURATION.labels(message_type).observe(time.perf_counter() - started)
         return True
 
     def _process(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -240,6 +265,9 @@ class AwsExtractionWorker:
 
 def main() -> None:
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    metrics_port = _positive_integer("APP_METRICS_PORT", os.getenv("APP_METRICS_PORT", "9464"))
+    start_http_server(metrics_port, addr="0.0.0.0")
+    LOGGER.info("Prometheus metrics exporter listening on port %s", metrics_port)
     worker = AwsExtractionWorker.from_config(AwsRuntimeConfig.from_environment())
     while True:
         if not worker.process_one_request():
