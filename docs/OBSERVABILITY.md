@@ -26,6 +26,8 @@ O plano integral restante contém apenas quatro criações de recursos AMG. A co
 
 Como o operador desta conta demo não tem acesso à AWS Organizations, o dashboard da POC pode ser aberto num Grafana OSS local, sem criar o workspace AMG bloqueado. O Grafana local consulta o AMP existente por SigV4; a identidade `grafana-local` usa `credential_process` para pedir credenciais temporárias renováveis ao AWS CLI. Nenhuma chave AWS é gravada no repositório. O servidor escuta somente em `127.0.0.1:3000`, com acesso anônimo de leitura, e provisiona uma cópia adaptada do dashboard versionado.
 
+O health check do script exige a série `http_server_requests_seconds_count` do Java e informa se `intelligence_worker_messages_total` já existe ou se a consulta está indisponível. O worker só cria a série de mensagens após processar a primeira mensagem. O script não usa a métrica Prometheus `up`: os dois sidecars fazem scrapes cruzados de ambos os endpoints locais, então o AMP pode mostrar `up=0` mesmo quando as métricas válidas de cada serviço estão chegando.
+
 No Windows, inicie, consulte o estado ou pare o serviço com:
 
 ```powershell

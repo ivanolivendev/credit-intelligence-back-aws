@@ -64,6 +64,36 @@ function Test-LocalGrafanaListener {
     return ($ownedIpv4Loopback.Count -gt 0 -and $nonLoopback.Count -eq 0)
 }
 
+function Get-AmpJobHealth {
+    $checks = @(
+        [pscustomobject]@{ Job = 'credit-core'; Query = 'count(http_server_requests_seconds_count{job="credit-core"})' },
+        [pscustomobject]@{ Job = 'intelligence-worker'; Query = 'count(intelligence_worker_messages_total{job="intelligence-worker"})' }
+    )
+    $healthyJobs = @()
+    $unknownJobs = @()
+    foreach ($check in $checks) {
+        try {
+            $encodedQuery = [uri]::EscapeDataString($check.Query)
+            $result = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/datasources/proxy/uid/amp-poc/api/v1/query?query=$encodedQuery" -TimeoutSec 30
+        } catch {
+            if ($check.Job -eq 'credit-core') { throw }
+            $unknownJobs += $check.Job
+            continue
+        }
+        if ($result.status -ne 'success' -and $check.Job -ne 'credit-core') {
+            $unknownJobs += $check.Job
+            continue
+        }
+        $sample = @($result.data.result | Select-Object -First 1)
+        if ($result.status -eq 'success' -and $sample.Count -gt 0 -and [double]$sample[0].value[1] -gt 0) {
+            $healthyJobs += $check.Job
+        }
+    }
+    $missingJobs = @($checks | Where-Object { $healthyJobs -notcontains $_.Job } | ForEach-Object { $_.Job })
+    $missingJobs = @($missingJobs | Where-Object { $unknownJobs -notcontains $_ })
+    return [pscustomobject]@{ Jobs = $healthyJobs; MissingJobs = $missingJobs; UnknownJobs = $unknownJobs; Healthy = ($healthyJobs -contains 'credit-core') }
+}
+
 function Test-HardenedProcessMarker {
     param([System.Diagnostics.Process]$Process)
 
@@ -137,13 +167,13 @@ if ($Action -eq 'status') {
             throw 'Grafana process is missing the hardened configuration marker; stop it and run start again.'
         }
         if (-not (Test-LocalGrafanaListener -ProcessId $process.Id)) { throw 'Grafana listener is not owned by this process or is not restricted to loopback.' }
-        $statusQuery = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/datasources/proxy/uid/amp-poc/api/v1/query?query=up" -TimeoutSec 30
-        $statusJobs = @($statusQuery.data.result | Where-Object { $_.value[1] -eq '1' } | ForEach-Object { $_.metric.job } | Sort-Object -Unique)
-        if ($statusQuery.status -ne 'success' -or -not ($statusJobs -contains 'credit-core') -or -not ($statusJobs -contains 'intelligence-worker')) {
-            throw 'AMP did not report both jobs as healthy (up=1).'
+        $ampHealth = Get-AmpJobHealth
+        if (-not $ampHealth.Healthy) {
+            throw 'AMP is missing the Java request metric series needed to verify the datasource.'
         }
-        [pscustomobject]@{ ProcessId = $process.Id; Version = $health.version; Url = "http://127.0.0.1:$port$($dashboard.url)"; AmpJobs = ($statusJobs -join ', ') }
-        exit 0
+        $status = [pscustomobject]@{ ProcessId = $process.Id; Version = $health.version; Url = "http://127.0.0.1:$port$($dashboard.url)"; AmpJobs = ($ampHealth.Jobs -join ', '); MissingAmpJobs = ($ampHealth.MissingJobs -join ', '); UnknownAmpJobs = ($ampHealth.UnknownJobs -join ', ') }
+        Write-Output $status
+        return
     } catch {
         Write-Error "Grafana status check failed: $($_.Exception.Message)"
         exit 1
@@ -457,22 +487,20 @@ if (-not $dashboardFound) {
 }
 $dashboard = $search | Where-Object { $_.uid -eq 'credit-intelligence-poc' } | Select-Object -First 1
 
-$jobs = @()
-$query = $null
+$ampHealth = $null
 for ($attempt = 0; $attempt -lt 6; $attempt++) {
     try {
-        $query = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/datasources/proxy/uid/amp-poc/api/v1/query?query=up" -TimeoutSec 30
-        $jobs = @($query.data.result | Where-Object { $_.value[1] -eq '1' } | ForEach-Object { $_.metric.job } | Sort-Object -Unique)
-        if ($query.status -eq 'success' -and ($jobs -contains 'credit-core') -and ($jobs -contains 'intelligence-worker')) {
+        $ampHealth = Get-AmpJobHealth
+        if ($ampHealth.Healthy) {
             break
         }
     } catch {
         Start-Sleep -Seconds 5
     }
 }
-if ($null -eq $query -or $query.status -ne 'success' -or -not ($jobs -contains 'credit-core') -or -not ($jobs -contains 'intelligence-worker')) {
+if ($null -eq $ampHealth -or -not $ampHealth.Healthy) {
     if ($startedByThisInvocation) { Stop-OwnedGrafanaProcess -Process $grafanaProcess }
-    throw "Grafana is running, but AMP query 'up' did not return both expected jobs. Review local Grafana logs."
+    throw "Grafana is running, but AMP does not expose the Java request metric series needed to verify the datasource. Review local Grafana logs."
 }
 
 try {
@@ -488,7 +516,9 @@ try {
     Status = 'ready'
     Version = $health.version
     Dashboard = 'Credit Intelligence PoC'
-    AmpJobs = ($jobs -join ', ')
+    AmpJobs = ($ampHealth.Jobs -join ', ')
+    MissingAmpJobs = ($ampHealth.MissingJobs -join ', ')
+    UnknownAmpJobs = ($ampHealth.UnknownJobs -join ', ')
     Url = "http://127.0.0.1:$port$($dashboard.url)"
     BoundTo = '127.0.0.1'
 }
