@@ -33,6 +33,7 @@ class ApiSecurityConfiguration {
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/actuator/health").permitAll()
                         .requestMatchers("/actuator/prometheus").permitAll()
+                        .requestMatchers("/proposals/*/archive").hasRole("ADMIN")
                         .requestMatchers("/proposals/**").hasAnyRole("ANALYST", "ADMIN")
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(resource -> resource.jwt(jwt -> jwt.jwtAuthenticationConverter(authenticationConverter)))

@@ -17,6 +17,9 @@ class ProposalEntity {
     @JdbcTypeCode(SqlTypes.JSON) @Column(columnDefinition = "jsonb") String dossier;
     String decision;
     @Column(name = "decision_by") String decisionBy;
+    @Column(name = "archived_at") java.time.Instant archivedAt;
+    @Column(name = "archived_by") String archivedBy;
+    @Column(name = "archive_reason") String archiveReason;
     protected ProposalEntity() { }
     ProposalEntity(String ownerId, String documentKey) { this.id = UUID.randomUUID(); this.ownerId = ownerId; this.documentKey = documentKey; this.status = "DRAFT"; }
 }

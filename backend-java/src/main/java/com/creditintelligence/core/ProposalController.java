@@ -38,6 +38,9 @@ public class ProposalController {
     @PostMapping("/{proposalId}/decision")
     @ResponseStatus(HttpStatus.OK)
     void decide(@PathVariable String proposalId, Principal principal, @RequestHeader(value = "X-Analyst", required = false) String analystHeader, @RequestBody Decision request) { proposals.decide(java.util.UUID.fromString(proposalId), analyst(principal, analystHeader), request.decision()); }
+    @PostMapping("/{proposalId}/archive")
+    @ResponseStatus(HttpStatus.OK)
+    void archive(@PathVariable String proposalId, Principal principal, @RequestHeader(value = "X-Analyst", required = false) String analystHeader, @RequestBody Archive request) { proposals.archive(java.util.UUID.fromString(proposalId), analyst(principal, analystHeader), request.reason()); }
     private String analyst(Principal principal, String analystHeader) {
         if (principal != null && principal.getName() != null && !principal.getName().isBlank()) return principal.getName();
         if (analystHeader != null && !analystHeader.isBlank()) return analystHeader;
@@ -45,4 +48,5 @@ public class ProposalController {
     }
     record CreateProposal(String documentKey) { }
     record Decision(String decision) { }
+    record Archive(String reason) { }
 }

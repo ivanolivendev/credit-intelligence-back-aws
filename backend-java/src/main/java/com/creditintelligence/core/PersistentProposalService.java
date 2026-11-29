@@ -29,4 +29,11 @@ class PersistentProposalService {
         if (!"APPROVED".equals(decision) && !"REJECTED".equals(decision)) throw new IllegalArgumentException("Invalid decision");
         proposal.decision = decision; proposal.decisionBy = owner;
     }
+    @Transactional void archive(UUID id, String admin, String reason) {
+        if (reason == null || reason.isBlank()) throw new IllegalArgumentException("Archive reason is required");
+        ProposalEntity proposal = proposals.findById(id).orElseThrow(() -> new IllegalArgumentException("Proposal does not exist"));
+        proposal.archivedAt = java.time.Instant.now();
+        proposal.archivedBy = admin;
+        proposal.archiveReason = reason;
+    }
 }
