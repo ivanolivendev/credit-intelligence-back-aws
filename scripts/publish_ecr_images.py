@@ -61,6 +61,10 @@ def main() -> None:
         status = publish_one(registry, repository, tag, context)
         print(f"{repository}: {status}")
 
+    if os.environ.get("PUBLISH_OTEL", "").strip().lower() == "true":
+        status = publish_one(registry, "credit-intelligence-otel-collector", f"sha-{tag}", "backend-otel-collector")
+        print(f"credit-intelligence-otel-collector: {status}")
+
 
 if __name__ == "__main__":
     try:

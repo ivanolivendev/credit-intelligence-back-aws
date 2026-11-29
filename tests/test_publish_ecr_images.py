@@ -1,3 +1,4 @@
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -11,6 +12,21 @@ import publish_ecr_images
 
 
 class PublishEcrImagesTest(unittest.TestCase):
+    def test_publishes_collector_only_when_enabled(self) -> None:
+        with patch.dict(os.environ, {"REGISTRY": "registry", "SHA": "a" * 40, "PUBLISH_OTEL": "true"}), patch.object(
+            publish_ecr_images, "publish_one", return_value="published"
+        ) as publish:
+            publish_ecr_images.main()
+
+        self.assertEqual(
+            [
+                ("registry", "credit-intelligence-java", "a" * 40, "backend-java"),
+                ("registry", "credit-intelligence-python", "a" * 40, "backend-python"),
+                ("registry", "credit-intelligence-otel-collector", f"sha-{'a' * 40}", "backend-otel-collector"),
+            ],
+            [call.args for call in publish.call_args_list],
+        )
+
     def test_reuses_existing_immutable_image_without_build_or_push(self) -> None:
         with patch.object(
             publish_ecr_images.subprocess,

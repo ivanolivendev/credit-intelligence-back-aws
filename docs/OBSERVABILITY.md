@@ -14,16 +14,21 @@ docker run --rm -v "${PWD}:/workspace" -w /workspace/backend-java maven:3.9.9-ec
 
 ## Estado AWS
 
-As aplicações Java e Python estão implantadas em ECS, mas AMP, AMG, ADOT ECS e um backend de traces ainda não foram provisionados. Portanto, não há dashboards, remote write ou traces distribuídos cloud comprovados. Não exponha `/metrics` ou `/actuator/prometheus` pela API Gateway.
+As aplicações Java e Python estão implantadas em ECS. A primeira etapa do rollout criou o repositório ECR imutável do ADOT e atualizou a política OIDC restrita para publicar nele. AMP, AMG e as novas revisões ECS ainda aguardam o plano final e o rollout. Até essa aplicação, não há remote write nem traces distribuídos cloud comprovados. Não exponha `/metrics` ou `/actuator/prometheus` pela API Gateway.
 
-O worker Python agora publica métricas Prometheus de processamento em `9464` (tipo de mensagem e resultado de baixa cardinalidade; sem IDs de proposta ou dados pessoais). O Terraform injeta essa porta como configuração da task; ainda falta implantar a imagem e o coletor ADOT sidecar. O Java mantém `/actuator/prometheus` na porta interna 8080. Ambos os endpoints permanecem privados à task/rede.
+O worker Python publica métricas Prometheus de processamento em `9464` (tipo de mensagem e resultado de baixa cardinalidade; sem IDs de proposta ou dados pessoais). O Java mantém `/actuator/prometheus` na porta interna 8080. A imagem Python busca e propaga `traceparent` nas mensagens SQS; o agente Java injeta o contexto no envio. Os endpoints permanecem privados à task/rede, e a captura de conteúdo de mensagens está desativada.
 
 ## Desenho de conclusão
 
 1. Um ADOT Collector sidecar por task ECS faz scrape do Java em `localhost:8080/actuator/prometheus` e do worker Python em `localhost:9464/metrics`, a cada 60 segundos, e executa SigV4 remote write para AMP. O coletor usa a task role; adicionar apenas `aps:RemoteWrite` no workspace ARN.
 2. AMP fornece o datasource gerenciado do AMG; um dashboard versionado mostra latência/erros HTTP, mensagens e duração do worker, JVM e filas/DLQ. Métricas de negócio nunca recebem IDs, CPF, renda ou conteúdo como labels.
-3. ADOT recebe spans OTLP e exporta ao X-Ray com amostragem limitada. Completar propagação W3C por SQS usando message attributes e uma jornada sintética para verificar a mesma trace entre API, worker e Bedrock.
-4. Dimensionar tasks Fargate para comportar aplicação + coletor e validar memória/CPU antes de habilitar o rollout. Criar AMP/AMG somente com opção Terraform desligada por padrão e plano revisado.
+3. ADOT recebe spans OTLP, remove atributos com URL/path, chave S3 e SQL antes da exportação e envia ao X-Ray com amostragem limitada. A propagação W3C por SQS usa somente `traceparent`/`tracestate` em atributos; um teste local verifica a ida e volta do contexto. Ainda falta confirmar um trace correlacionado na conta após o rollout.
+4. As tasks Fargate são dimensionadas para aplicação + coletor. O Terraform registra as novas revisões, mas preserva o ownership dos serviços no fluxo de deploy (`ignore_changes`); após o apply, é necessário atualizar os serviços para as revisões instrumentadas e aguardar estabilização antes de validar AMP/X-Ray.
+5. A role do AMG confia no serviço apenas para a conta e região desta implantação. As permissões de leitura X-Ray usam `*`, limitação da API IAM; por isso o acesso ao workspace fica somente com o usuário IAM Identity Center aprovado.
+
+Limitações explícitas da PoC: o dashboard atual cobre latência/erros HTTP, processamento/duração do worker e heap JVM. Painéis de profundidade de filas/DLQs e latência/tokens Bedrock permanecem fora desta entrega; adicioná-los requer instrumentação e validação próprias, sem inferir tokens a partir de spans. Não há métricas de negócio com identificadores.
+
+O ECR mantém as 25 imagens imutáveis mais recentes do coletor. Revisões ECS mais antigas podem continuar registradas, mas deixam de ser restauráveis quando a imagem referenciada expira; o rollback demonstrativo é limitado a essa janela.
 
 ## Estimativa e gate de custo (2026-11-29)
 
@@ -39,8 +44,8 @@ Premissas: coleta a cada 60 s, serviços ligados continuamente, 500–2.000 sér
 
 Para uma janela de coleta de 8 h/dia durante 30 dias, AMP cairia para aproximadamente 7,2–28,8 milhões de amostras (US$ 0,65–2,59); o acréscimo de Fargate seria aproximadamente US$ 0,20, mas a licença mínima AMG continua US$ 9 no mês. Desligar as tasks reduz Fargate e ingestão, mas não elimina a licença mensal do workspace AMG já usado.
 
-**Gate:** não criar AMP/AMG, aumentar tasks ou habilitar exportação de traces até o usuário confirmar o limite para esta observabilidade. O valor contínuo estimado já fica próximo ou acima do teto original de US$ 30/mês antes de considerar a infraestrutura existente. Os preços podem variar por região, elegibilidade de Free Tier, volume de queries, cardinalidade, retenção, transferência e impostos.
+**Aprovação registrada em 2026-11-29:** o operador aprovou até aproximadamente US$ 35/mês adicionais, mais X-Ray, para AMP/AMG e o aumento de capacidade das tasks. O provisionamento final está em andamento e ainda depende de um plano integral sem destruições. Essa estimativa contínua exclui a infraestrutura existente. Os preços podem variar por região, elegibilidade de Free Tier, volume de queries, cardinalidade, retenção, transferência e impostos.
 
 Fontes oficiais: [AMP pricing](https://aws.amazon.com/prometheus/pricing/), [Managed Grafana pricing](https://aws.amazon.com/grafana/pricing/), [ADOT FAQ](https://aws.amazon.com/otel/faqs/), [Fargate pricing](https://aws.amazon.com/fargate/pricing/) e [CloudWatch/X-Ray pricing](https://aws.amazon.com/cloudwatch/pricing/). Para o fluxo técnico, ver [AMP com ADOT no ECS](https://docs.aws.amazon.com/prometheus/latest/userguide/AMP-onboard-ingest-metrics-OpenTelemetry-ECS.html).
 
-Até a aprovação do custo, a evidência fica limitada às métricas locais, ao exporter Python recém-adicionado e aos logs disponíveis no ECS; não há dashboards, remote write ou traces distribuídos cloud comprovados.
+Até o plano final e o rollout, a evidência fica limitada às métricas locais, ao exporter Python, aos builds dos containers e aos logs disponíveis no ECS; ainda não há amostras AMP, dashboards ou traces distribuídos cloud verificados.

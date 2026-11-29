@@ -65,6 +65,7 @@ jobs:
       - uses: docker/setup-buildx-action@v4
       - run: docker build --tag credit-intelligence/java:ci --file backend-java/Dockerfile backend-java
       - run: docker build --tag credit-intelligence/python:ci --file backend-python/Dockerfile backend-python
+      - run: docker build --tag credit-intelligence/otel-collector:ci --file backend-otel-collector/Dockerfile backend-otel-collector
   terraform-validate:
     runs-on: ubuntu-latest
     steps:

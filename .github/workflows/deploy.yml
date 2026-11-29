@@ -37,6 +37,7 @@ jobs:
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
           SHA: ${{ github.sha }}
+          PUBLISH_OTEL: 'true'
         run: python scripts/publish_ecr_images.py
       - name: Record revisions for rollback
         id: previous

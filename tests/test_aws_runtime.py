@@ -6,6 +6,16 @@ from pathlib import Path
 from typing import ClassVar
 from unittest.mock import patch
 
+from opentelemetry.context import get_current
+from opentelemetry.trace import (
+    NonRecordingSpan,
+    SpanContext,
+    TraceFlags,
+    TraceState,
+    get_current_span,
+    set_span_in_context,
+)
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend-python" / "src"))
 
@@ -40,6 +50,30 @@ class AwsRuntimeConfigTest(unittest.TestCase):
             RuntimeError, "APP_S3_BUCKET"
         ):
             AwsRuntimeConfig.from_environment()
+
+
+class AwsMessageTracePropagationTest(unittest.TestCase):
+    def test_trace_context_round_trips_through_sqs_message_attributes(self) -> None:
+        from intelligence.aws_runtime import (
+            _extract_message_context,
+            _trace_message_attributes,
+        )
+
+        remote_span = SpanContext(
+            trace_id=int("0123456789abcdef0123456789abcdef", 16),
+            span_id=int("0123456789abcdef", 16),
+            is_remote=True,
+            trace_flags=TraceFlags(TraceFlags.SAMPLED),
+            trace_state=TraceState(),
+        )
+        parent = set_span_in_context(NonRecordingSpan(remote_span), get_current())
+
+        attributes = _trace_message_attributes(parent)
+        child_context = _extract_message_context({"MessageAttributes": attributes})
+
+        self.assertEqual("traceparent", next(iter(attributes)))
+        self.assertEqual(remote_span.trace_id, get_current_span(child_context).get_span_context().trace_id)
+        self.assertEqual(remote_span.span_id, get_current_span(child_context).get_span_context().span_id)
 
 
 class ConditionalCheckFailed(Exception):

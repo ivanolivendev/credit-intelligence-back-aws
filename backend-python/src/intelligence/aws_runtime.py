@@ -15,6 +15,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from botocore.exceptions import BotoCoreError
+from opentelemetry import propagate, trace
+from opentelemetry.context import Context
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from prometheus_client import Counter, Histogram, start_http_server
 
 from intelligence.service import ExtractionService, InMemoryObjectStore
@@ -30,6 +33,23 @@ WORKER_DURATION = Histogram(
     "Worker message processing duration in seconds",
     ("message_type",),
 )
+TRACE_CONTEXT_PROPAGATOR = TraceContextTextMapPropagator()
+
+
+def _extract_message_context(message: dict[str, Any]) -> Context:
+    attributes = message.get("MessageAttributes", {})
+    carrier = {
+        name.lower(): value["StringValue"]
+        for name, value in attributes.items()
+        if name.lower() in {"traceparent", "tracestate"} and isinstance(value, dict) and "StringValue" in value
+    }
+    return propagate.extract(carrier)
+
+
+def _trace_message_attributes(context: Context | None = None) -> dict[str, dict[str, str]]:
+    carrier: dict[str, str] = {}
+    TRACE_CONTEXT_PROPAGATOR.inject(carrier, context=context)
+    return {name: {"DataType": "String", "StringValue": value} for name, value in carrier.items()}
 
 
 @dataclass(frozen=True)
@@ -117,11 +137,20 @@ class AwsExtractionWorker:
             QueueUrl=self.config.requests_url,
             MaxNumberOfMessages=1,
             WaitTimeSeconds=20,
+            MessageAttributeNames=["All"],
         ).get("Messages", [])
         if not messages:
             return False
 
         delivery = messages[0]
+        with trace.get_tracer(__name__).start_as_current_span(
+            "intelligence.worker.process",
+            context=_extract_message_context(delivery),
+            attributes={"messaging.system": "aws_sqs", "messaging.operation": "process"},
+        ):
+            return self._process_delivery(delivery)
+
+    def _process_delivery(self, delivery: dict[str, Any]) -> bool:
         started = time.perf_counter()
         request: Any = None
         outcome = "retry"
@@ -132,7 +161,11 @@ class AwsExtractionWorker:
                 message_type = request["type"]
             self._validate_request(request)
             result = self._process(request)
-            self.sqs.send_message(QueueUrl=self.config.results_url, MessageBody=json.dumps(result))
+            send_result: dict[str, Any] = {"QueueUrl": self.config.results_url, "MessageBody": json.dumps(result)}
+            message_attributes = _trace_message_attributes()
+            if message_attributes:
+                send_result["MessageAttributes"] = message_attributes
+            self.sqs.send_message(**send_result)
             self.sqs.delete_message(QueueUrl=self.config.requests_url, ReceiptHandle=delivery["ReceiptHandle"])
             outcome = "success"
         except Exception:

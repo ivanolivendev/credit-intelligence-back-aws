@@ -19,7 +19,7 @@ class ResultConsumer {
     @org.springframework.beans.factory.annotation.Value("${app.sqs.results-url}") String queueUrl;
     ResultConsumer(ProposalRepository proposals, ProcessedResultRepository processed, SqsClient sqs, ObjectMapper json) { this.proposals = proposals; this.processed = processed; this.sqs = sqs; this.json = json; }
     @Scheduled(fixedDelayString = "${app.results.poll-ms:1000}") @Transactional
-    void poll() { sqs.receiveMessage(ReceiveMessageRequest.builder().queueUrl(queueUrl).maxNumberOfMessages(10).waitTimeSeconds(1).build()).messages().forEach(message -> { apply(message.body()); sqs.deleteMessage(DeleteMessageRequest.builder().queueUrl(queueUrl).receiptHandle(message.receiptHandle()).build()); }); }
+    void poll() { sqs.receiveMessage(ReceiveMessageRequest.builder().queueUrl(queueUrl).messageAttributeNames("All").maxNumberOfMessages(10).waitTimeSeconds(1).build()).messages().forEach(message -> { apply(message.body()); sqs.deleteMessage(DeleteMessageRequest.builder().queueUrl(queueUrl).receiptHandle(message.receiptHandle()).build()); }); }
     void apply(String body) {
         try {
             JsonNode result = json.readTree(body);

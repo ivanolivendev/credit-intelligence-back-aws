@@ -343,6 +343,29 @@ resource "aws_ecr_repository" "python" {
     scan_on_push = true
   }
 }
+resource "aws_ecr_repository" "collector" {
+  name                 = "${local.name}-otel-collector"
+  image_tag_mutability = "IMMUTABLE"
+  image_scanning_configuration {
+    scan_on_push = true
+  }
+}
+resource "aws_ecr_lifecycle_policy" "collector" {
+  repository = aws_ecr_repository.collector.name
+  policy = jsonencode({
+    rules = [{
+      rulePriority = 1
+      description  = "Keep the most recent twenty-five immutable collector builds for rollback"
+      selection = {
+        tagStatus     = "tagged"
+        tagPrefixList = ["sha-"]
+        countType     = "imageCountMoreThan"
+        countNumber   = 25
+      }
+      action = { type = "expire" }
+    }]
+  })
+}
 resource "aws_cloudwatch_log_group" "java" {
   name              = "/ecs/${local.name}/java"
   retention_in_days = 14
@@ -405,6 +428,20 @@ data "aws_iam_policy_document" "java_task" {
     actions   = ["sqs:ReceiveMessage", "sqs:DeleteMessage"]
     resources = [aws_sqs_queue.results.arn]
   }
+  dynamic "statement" {
+    for_each = var.enable_cloud_observability ? [1] : []
+    content {
+      actions   = ["aps:RemoteWrite"]
+      resources = [aws_prometheus_workspace.metrics[0].arn]
+    }
+  }
+  dynamic "statement" {
+    for_each = var.enable_cloud_observability ? [1] : []
+    content {
+      actions   = ["xray:PutTraceSegments", "xray:PutTelemetryRecords"]
+      resources = ["*"]
+    }
+  }
 }
 resource "aws_iam_role_policy" "java_task" {
   name   = "application-access"
@@ -450,11 +487,98 @@ data "aws_iam_policy_document" "python_task" {
       }
     }
   }
+  dynamic "statement" {
+    for_each = var.enable_cloud_observability ? [1] : []
+    content {
+      actions   = ["aps:RemoteWrite"]
+      resources = [aws_prometheus_workspace.metrics[0].arn]
+    }
+  }
+  dynamic "statement" {
+    for_each = var.enable_cloud_observability ? [1] : []
+    content {
+      actions   = ["xray:PutTraceSegments", "xray:PutTelemetryRecords"]
+      resources = ["*"]
+    }
+  }
 }
 resource "aws_iam_role_policy" "python_task" {
   name   = "application-access"
   role   = aws_iam_role.python_task.id
   policy = data.aws_iam_policy_document.python_task.json
+}
+
+resource "aws_prometheus_workspace" "metrics" {
+  count = var.enable_cloud_observability ? 1 : 0
+  alias = "${local.name}-poc"
+  tags  = local.tags
+}
+resource "aws_cloudwatch_log_group" "collector" {
+  count             = var.enable_cloud_observability ? 1 : 0
+  name              = "/ecs/${local.name}/adot"
+  retention_in_days = 7
+}
+data "aws_iam_policy_document" "grafana_assume" {
+  count = var.enable_cloud_observability ? 1 : 0
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["grafana.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = ["arn:aws:grafana:${var.aws_region}:${data.aws_caller_identity.current.account_id}:workspace/*"]
+    }
+  }
+}
+resource "aws_iam_role" "grafana" {
+  count              = var.enable_cloud_observability ? 1 : 0
+  name               = "${local.name}-grafana-read"
+  assume_role_policy = data.aws_iam_policy_document.grafana_assume[0].json
+}
+data "aws_iam_policy_document" "grafana_read" {
+  count = var.enable_cloud_observability ? 1 : 0
+  statement {
+    actions = [
+      "aps:DescribeWorkspace", "aps:GetLabels", "aps:GetMetricMetadata", "aps:GetSeries", "aps:QueryMetrics",
+    ]
+    resources = [aws_prometheus_workspace.metrics[0].arn]
+  }
+  statement {
+    actions = [
+      "xray:BatchGetTraces", "xray:GetServiceGraph", "xray:GetTimeSeriesServiceStatistics", "xray:GetTraceSummaries",
+    ]
+    resources = ["*"]
+  }
+}
+resource "aws_iam_role_policy" "grafana_read" {
+  count  = var.enable_cloud_observability ? 1 : 0
+  name   = "read-poc-telemetry"
+  role   = aws_iam_role.grafana[0].id
+  policy = data.aws_iam_policy_document.grafana_read[0].json
+}
+resource "aws_grafana_workspace" "observability" {
+  count                    = var.enable_cloud_observability ? 1 : 0
+  name                     = "${local.name}-poc"
+  account_access_type      = "CURRENT_ACCOUNT"
+  authentication_providers = ["AWS_SSO"]
+  permission_type          = "CUSTOMER_MANAGED"
+  role_arn                 = aws_iam_role.grafana[0].arn
+  data_sources             = ["PROMETHEUS", "XRAY"]
+  tags                     = local.tags
+}
+resource "aws_grafana_role_association" "admin" {
+  count        = var.enable_cloud_observability ? 1 : 0
+  workspace_id = aws_grafana_workspace.observability[0].id
+  role         = "ADMIN"
+  user_ids     = [var.grafana_admin_user_id]
 }
 
 data "aws_iam_policy_document" "github_actions_assume" {
@@ -505,7 +629,7 @@ data "aws_iam_policy_document" "github_deploy" {
       "ecr:PutImage",
       "ecr:UploadLayerPart",
     ]
-    resources = [aws_ecr_repository.java.arn, aws_ecr_repository.python.arn]
+    resources = [aws_ecr_repository.java.arn, aws_ecr_repository.python.arn, aws_ecr_repository.collector.arn]
   }
   statement {
     actions   = ["ecs:DescribeServices", "ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition"]
@@ -543,8 +667,9 @@ locals {
     name         = "java"
     image        = var.java_image
     essential    = true
+    dependsOn    = var.enable_cloud_observability ? [{ containerName = "adot-collector", condition = "START" }] : []
     portMappings = [{ containerPort = 8080, hostPort = 8080, protocol = "tcp" }]
-    environment = [
+    environment = concat([
       { name = "AWS_REGION", value = var.aws_region },
       { name = "APP_SECURITY_ENABLED", value = "true" },
       { name = "APP_SECURITY_ISSUER", value = "https://cognito-idp.${var.aws_region}.amazonaws.com/${aws_cognito_user_pool.analysts.id}" },
@@ -552,7 +677,20 @@ locals {
       { name = "DATABASE_URL", value = "jdbc:postgresql://${aws_db_instance.postgres.address}:${aws_db_instance.postgres.port}/${aws_db_instance.postgres.db_name}" },
       { name = "APP_SQS_REQUESTS_URL", value = aws_sqs_queue.requests.url },
       { name = "APP_SQS_RESULTS_URL", value = aws_sqs_queue.results.url },
-    ]
+      ], var.enable_cloud_observability ? [
+      { name = "JAVA_TOOL_OPTIONS", value = "-javaagent:/opt/aws-otel-javaagent.jar" },
+      { name = "OTEL_SERVICE_NAME", value = "credit-core" },
+      { name = "OTEL_EXPORTER_OTLP_ENDPOINT", value = "http://127.0.0.1:4317" },
+      { name = "OTEL_EXPORTER_OTLP_PROTOCOL", value = "grpc" },
+      { name = "OTEL_TRACES_SAMPLER", value = "parentbased_traceidratio" },
+      { name = "OTEL_TRACES_SAMPLER_ARG", value = "0.01" },
+      { name = "OTEL_PROPAGATORS", value = "tracecontext,xray" },
+      { name = "OTEL_INSTRUMENTATION_AWS_SDK_EXPERIMENTAL_USE_PROPAGATOR_FOR_MESSAGING", value = "true" },
+      { name = "OTEL_METRICS_EXPORTER", value = "none" },
+      { name = "OTEL_LOGS_EXPORTER", value = "none" },
+      { name = "OTEL_INSTRUMENTATION_MESSAGING_EXPERIMENTAL_CAPTURE_MESSAGE_CONTENT", value = "false" },
+      { name = "OTEL_RESOURCE_ATTRIBUTES", value = "service.namespace=credit-intelligence,deployment.environment=poc" },
+    ] : [])
     secrets = [
       { name = "DATABASE_USER", valueFrom = "${aws_db_instance.postgres.master_user_secret[0].secret_arn}:username::" },
       { name = "DATABASE_PASSWORD", valueFrom = "${aws_db_instance.postgres.master_user_secret[0].secret_arn}:password::" },
@@ -570,8 +708,9 @@ locals {
     name      = "python-worker"
     image     = var.python_image
     essential = true
-    command   = ["python", "-m", "intelligence.aws_runtime"]
-    environment = [
+    dependsOn = var.enable_cloud_observability ? [{ containerName = "adot-collector", condition = "START" }] : []
+    command   = var.enable_cloud_observability ? ["opentelemetry-instrument", "python", "-m", "intelligence.aws_runtime"] : ["python", "-m", "intelligence.aws_runtime"]
+    environment = concat([
       { name = "AWS_REGION", value = var.aws_region },
       { name = "APP_S3_BUCKET", value = aws_s3_bucket.documents.id },
       { name = "APP_SQS_REQUESTS_URL", value = aws_sqs_queue.requests.url },
@@ -580,7 +719,18 @@ locals {
       { name = "APP_OPERATION_TTL_SECONDS", value = tostring(var.operation_ttl_seconds) },
       { name = "APP_BEDROCK_MODEL_ID", value = var.bedrock_model_arn },
       { name = "APP_METRICS_PORT", value = "9464" },
-    ]
+      ], var.enable_cloud_observability ? [
+      { name = "OTEL_SERVICE_NAME", value = "intelligence-worker" },
+      { name = "OTEL_EXPORTER_OTLP_ENDPOINT", value = "http://127.0.0.1:4317" },
+      { name = "OTEL_EXPORTER_OTLP_PROTOCOL", value = "grpc" },
+      { name = "OTEL_TRACES_SAMPLER", value = "parentbased_traceidratio" },
+      { name = "OTEL_TRACES_SAMPLER_ARG", value = "0.01" },
+      { name = "OTEL_PROPAGATORS", value = "tracecontext,xray" },
+      { name = "OTEL_METRICS_EXPORTER", value = "none" },
+      { name = "OTEL_LOGS_EXPORTER", value = "none" },
+      { name = "OTEL_INSTRUMENTATION_MESSAGING_EXPERIMENTAL_CAPTURE_MESSAGE_CONTENT", value = "false" },
+      { name = "OTEL_RESOURCE_ATTRIBUTES", value = "service.namespace=credit-intelligence,deployment.environment=poc" },
+    ] : [])
     logConfiguration = {
       logDriver = "awslogs"
       options = {
@@ -590,6 +740,33 @@ locals {
       }
     }
   }
+  collector_container = {
+    name      = "adot-collector"
+    image     = var.collector_image
+    essential = false
+    cpu       = 64
+    memory    = 192
+    environment = [
+      { name = "AWS_REGION", value = var.aws_region },
+      { name = "AMP_REMOTE_WRITE_ENDPOINT", value = "${trimsuffix(try(aws_prometheus_workspace.metrics[0].prometheus_endpoint, ""), "/")}/api/v1/remote_write" },
+    ]
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        awslogs-group         = try(aws_cloudwatch_log_group.collector[0].name, "")
+        awslogs-region        = var.aws_region
+        awslogs-stream-prefix = "ecs"
+      }
+    }
+  }
+  java_containers = concat(
+    [merge(local.java_container, var.enable_cloud_observability ? { cpu = 448, memory = 768 } : {})],
+    var.enable_cloud_observability ? [local.collector_container] : [],
+  )
+  python_containers = concat(
+    [merge(local.python_container, var.enable_cloud_observability ? { cpu = 448, memory = 768 } : {})],
+    var.enable_cloud_observability ? [local.collector_container] : [],
+  )
 }
 resource "aws_ecs_task_definition" "java" {
   count                    = var.deploy_services ? 1 : 0
@@ -597,32 +774,43 @@ resource "aws_ecs_task_definition" "java" {
   skip_destroy             = true
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = "256"
-  memory                   = "512"
+  cpu                      = var.enable_cloud_observability ? "512" : "256"
+  memory                   = var.enable_cloud_observability ? "1024" : "512"
   execution_role_arn       = aws_iam_role.task_execution.arn
   task_role_arn            = aws_iam_role.java_task.arn
-  container_definitions    = jsonencode([local.java_container])
+  container_definitions    = jsonencode(local.java_containers)
+  depends_on               = [aws_ecr_repository.collector]
   lifecycle {
     precondition {
       condition     = can(regex("@sha256:[a-f0-9]{64}$", var.java_image))
       error_message = "deploy_services requires java_image pinned to an immutable sha256 digest."
+    }
+    precondition {
+      condition     = !var.enable_cloud_observability || can(regex("@sha256:[a-f0-9]{64}$", var.collector_image))
+      error_message = "Cloud observability requires an immutable collector image digest."
     }
   }
 }
 resource "aws_ecs_task_definition" "python" {
   count                    = var.deploy_services ? 1 : 0
   family                   = "${local.name}-python"
+  skip_destroy             = true
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = "256"
-  memory                   = "512"
+  cpu                      = var.enable_cloud_observability ? "512" : "256"
+  memory                   = var.enable_cloud_observability ? "1024" : "512"
   execution_role_arn       = aws_iam_role.task_execution.arn
   task_role_arn            = aws_iam_role.python_task.arn
-  container_definitions    = jsonencode([local.python_container])
+  container_definitions    = jsonencode(local.python_containers)
+  depends_on               = [aws_ecr_repository.collector]
   lifecycle {
     precondition {
       condition     = can(regex("@sha256:[a-f0-9]{64}$", var.python_image))
       error_message = "deploy_services requires python_image pinned to an immutable sha256 digest."
+    }
+    precondition {
+      condition     = !var.enable_cloud_observability || can(regex("@sha256:[a-f0-9]{64}$", var.collector_image))
+      error_message = "Cloud observability requires an immutable collector image digest."
     }
   }
 }

@@ -60,6 +60,29 @@ variable "enable_github_oidc" {
   default     = false
   description = "Creates the GitHub Actions OIDC provider and the narrowly scoped application deployment role."
 }
+variable "enable_cloud_observability" {
+  type        = bool
+  default     = false
+  description = "Creates AMP/AMG/X-Ray collection and adds an ADOT sidecar to the fixed ECS tasks; incurs usage-based charges."
+}
+variable "collector_image" {
+  type        = string
+  default     = ""
+  description = "Immutable ADOT collector image reference in ECR, repository@sha256:digest form."
+  validation {
+    condition     = !var.enable_cloud_observability || can(regex("@sha256:[a-f0-9]{64}$", var.collector_image))
+    error_message = "Cloud observability requires an immutable collector_image digest."
+  }
+}
+variable "grafana_admin_user_id" {
+  type        = string
+  default     = ""
+  description = "IAM Identity Center user ID assigned as the sole AMG workspace administrator. Keep this account-local value out of version control."
+  validation {
+    condition     = !var.enable_cloud_observability || length(trimspace(var.grafana_admin_user_id)) > 0
+    error_message = "Cloud observability requires a Grafana administrator user ID from IAM Identity Center."
+  }
+}
 variable "github_repository" {
   type        = string
   default     = "ivanolivendev/credit-intelligence-back-aws"

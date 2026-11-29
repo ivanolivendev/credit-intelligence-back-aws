@@ -1,0 +1,66 @@
+receivers:
+  prometheus:
+    config:
+      global:
+        scrape_interval: 60s
+        scrape_timeout: 10s
+      scrape_configs:
+        - job_name: credit-core
+          metrics_path: /actuator/prometheus
+          static_configs:
+            - targets: [127.0.0.1:8080]
+        - job_name: intelligence-worker
+          metrics_path: /metrics
+          static_configs:
+            - targets: [127.0.0.1:9464]
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 127.0.0.1:4317
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 150
+    spike_limit_mib: 30
+  batch:
+    timeout: 5s
+  attributes/redact_trace_attributes:
+    actions:
+      - key: url.full
+        action: delete
+      - key: url.path
+        action: delete
+      - key: http.target
+        action: delete
+      - key: http.url
+        action: delete
+      - key: aws.s3.key
+        action: delete
+      - key: db.statement
+        action: delete
+
+exporters:
+  prometheus_remote_write:
+    endpoint: ${env:AMP_REMOTE_WRITE_ENDPOINT}
+    auth:
+      authenticator: sigv4auth/amp
+  awsxray:
+    region: ${env:AWS_REGION}
+
+extensions:
+  sigv4auth/amp:
+    region: ${env:AWS_REGION}
+    service: aps
+
+service:
+  extensions: [sigv4auth/amp]
+  pipelines:
+    metrics:
+      receivers: [prometheus]
+      processors: [memory_limiter, batch]
+      exporters: [prometheus_remote_write]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, attributes/redact_trace_attributes, batch]
+      exporters: [awsxray]
