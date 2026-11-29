@@ -17,5 +17,10 @@ class OutboxEventEntity {
     @JdbcTypeCode(SqlTypes.JSON) @Column(nullable = false, columnDefinition = "jsonb") String payload;
     @Column(name = "published_at") java.time.Instant publishedAt;
     protected OutboxEventEntity() { }
-    OutboxEventEntity(UUID proposalId, String operationId, String payload) { this.proposalId = proposalId; this.operationId = operationId; this.eventType = "EXTRACTION_REQUESTED"; this.payload = payload; }
+    OutboxEventEntity(UUID proposalId, String operationId, String eventType, String payload) {
+        this.proposalId = proposalId;
+        this.operationId = operationId;
+        this.eventType = eventType;
+        this.payload = payload;
+    }
 }

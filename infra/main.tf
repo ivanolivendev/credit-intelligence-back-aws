@@ -428,6 +428,28 @@ data "aws_iam_policy_document" "python_task" {
     actions   = ["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:UpdateItem"]
     resources = [aws_dynamodb_table.operations.arn]
   }
+  dynamic "statement" {
+    for_each = var.bedrock_model_arn == "" ? [] : [var.bedrock_model_arn]
+    content {
+      actions   = ["bedrock:InvokeModel"]
+      resources = [statement.value]
+    }
+  }
+  dynamic "statement" {
+    for_each = var.bedrock_model_arn == "" ? [] : [var.bedrock_model_arn]
+    content {
+      actions = ["bedrock:InvokeModel"]
+      resources = [
+        for region in ["us-east-1", "us-east-2", "us-west-2"] :
+        "arn:aws:bedrock:${region}::foundation-model/amazon.nova-micro-v1:0"
+      ]
+      condition {
+        test     = "ArnEquals"
+        variable = "bedrock:InferenceProfileArn"
+        values   = [statement.value]
+      }
+    }
+  }
 }
 resource "aws_iam_role_policy" "python_task" {
   name   = "application-access"
@@ -549,6 +571,7 @@ locals {
       { name = "APP_SQS_RESULTS_URL", value = aws_sqs_queue.results.url },
       { name = "APP_DYNAMODB_TABLE", value = aws_dynamodb_table.operations.name },
       { name = "APP_OPERATION_TTL_SECONDS", value = tostring(var.operation_ttl_seconds) },
+      { name = "APP_BEDROCK_MODEL_ID", value = var.bedrock_model_arn },
     ]
     logConfiguration = {
       logDriver = "awslogs"

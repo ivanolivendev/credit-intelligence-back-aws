@@ -14,6 +14,8 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
+from botocore.exceptions import BotoCoreError
+
 from intelligence.service import ExtractionService, InMemoryObjectStore
 
 LOGGER = logging.getLogger(__name__)
@@ -26,6 +28,7 @@ class AwsRuntimeConfig:
     requests_url: str
     results_url: str
     operations_table: str
+    bedrock_model_id: str = ""
     operation_ttl_seconds: int = 86400
     processing_lease_seconds: int = 120
 
@@ -50,6 +53,7 @@ class AwsRuntimeConfig:
             requests_url=values["APP_SQS_REQUESTS_URL"],
             results_url=values["APP_SQS_RESULTS_URL"],
             operations_table=values["APP_DYNAMODB_TABLE"],
+            bedrock_model_id=os.getenv("APP_BEDROCK_MODEL_ID", "").strip(),
             operation_ttl_seconds=ttl_seconds,
             processing_lease_seconds=lease_seconds,
         )
@@ -68,22 +72,33 @@ def _positive_integer(name: str, value: str) -> int:
 class AwsExtractionWorker:
     """Consumes one SQS request at a time and acknowledges only after publish."""
 
-    def __init__(self, config: AwsRuntimeConfig, s3: Any, sqs: Any, dynamodb: Any, now: Any = time.time) -> None:
+    def __init__(
+        self,
+        config: AwsRuntimeConfig,
+        s3: Any,
+        sqs: Any,
+        dynamodb: Any,
+        now: Any = time.time,
+        bedrock: Any | None = None,
+    ) -> None:
         self.config = config
         self.s3 = s3
         self.sqs = sqs
         self.dynamodb = dynamodb
         self.now = now
+        self.bedrock = bedrock
 
     @classmethod
     def from_config(cls, config: AwsRuntimeConfig) -> AwsExtractionWorker:
         import boto3
 
+        bedrock = boto3.client("bedrock-runtime", region_name=config.region) if config.bedrock_model_id else None
         return cls(
             config,
             boto3.client("s3", region_name=config.region),
             boto3.client("sqs", region_name=config.region),
             boto3.client("dynamodb", region_name=config.region),
+            bedrock=bedrock,
         )
 
     def process_one_request(self) -> bool:
@@ -104,7 +119,7 @@ class AwsExtractionWorker:
         return True
 
     def _process(self, request: dict[str, Any]) -> dict[str, Any]:
-        revision = request["payload"]["documentRevision"]
+        revision = request["payload"].get("documentRevision", 1)
         operation_key = f"{request['operationId']}#{revision}"
         now = int(self.now())
         worker_token = uuid.uuid4().hex
@@ -150,9 +165,30 @@ class AwsExtractionWorker:
                     ":now": {"N": str(now)},
                 },
             )
-        key = request["payload"]["s3ObjectKey"]
-        content = self.s3.get_object(Bucket=self.config.bucket, Key=key)["Body"].read()
-        result = ExtractionService(InMemoryObjectStore({key: content})).process(request)
+        if request["type"] == "EXTRACTION_REQUESTED":
+            key = request["payload"]["s3ObjectKey"]
+            content = self.s3.get_object(Bucket=self.config.bucket, Key=key)["Body"].read()
+            result = ExtractionService(InMemoryObjectStore({key: content})).process(request)
+        else:
+            from intelligence.bedrock import BedrockExplainer
+
+            try:
+                if self.bedrock is None or not self.config.bedrock_model_id:
+                    raise RuntimeError("Bedrock model is not configured")
+                explanation = BedrockExplainer(self.bedrock, self.config.bedrock_model_id).explain(request["payload"])
+                payload = {"status": "SUCCESS", "explanation": explanation}
+            except (BotoCoreError, KeyError, RuntimeError, TypeError, ValueError) as error:
+                LOGGER.warning("Bedrock explanation unavailable: %s", type(error).__name__)
+                payload = {"status": "FAILURE", "errorCode": "EXPLANATION_UNAVAILABLE"}
+            result = {
+                "schemaVersion": "1",
+                "messageId": f"result-{request['operationId']}",
+                "proposalId": request["proposalId"],
+                "operationId": request["operationId"],
+                "correlationId": request["correlationId"],
+                "type": "AI_ANALYSIS_RESULT",
+                "payload": payload,
+            }
         self.dynamodb.update_item(
             TableName=self.config.operations_table,
             Key={"operationRevision": {"S": operation_key}},
@@ -172,21 +208,34 @@ class AwsExtractionWorker:
     def _validate_request(request: Any) -> None:
         if not isinstance(request, dict):
             raise TypeError("SQS body must be a JSON object")
-        required_strings = ("messageId", "proposalId", "operationId")
+        required_strings = ("messageId", "proposalId", "operationId", "correlationId")
         if request.get("schemaVersion") != "1":
             raise ValueError("Unsupported schemaVersion")
-        if request.get("type") != "EXTRACTION_REQUESTED":
-            raise ValueError("Expected EXTRACTION_REQUESTED message type")
+        message_type = request.get("type")
+        if message_type not in {"EXTRACTION_REQUESTED", "AI_ANALYSIS_REQUESTED"}:
+            raise ValueError("Expected EXTRACTION_REQUESTED or AI_ANALYSIS_REQUESTED message type")
         if any(not isinstance(request.get(name), str) or not request[name] for name in required_strings):
             raise ValueError("Message envelope has missing required identifiers")
         payload = request.get("payload")
         if not isinstance(payload, dict):
             raise TypeError("Message payload must be an object")
-        if not isinstance(payload.get("s3ObjectKey"), str) or not payload["s3ObjectKey"]:
-            raise ValueError("EXTRACTION_REQUESTED requires a non-empty s3ObjectKey")
-        revision = payload.get("documentRevision")
-        if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
-            raise ValueError("EXTRACTION_REQUESTED requires documentRevision >= 1")
+        if message_type == "EXTRACTION_REQUESTED":
+            if not isinstance(payload.get("s3ObjectKey"), str) or not payload["s3ObjectKey"]:
+                raise ValueError("EXTRACTION_REQUESTED requires a non-empty s3ObjectKey")
+            revision = payload.get("documentRevision")
+            if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
+                raise ValueError("EXTRACTION_REQUESTED requires documentRevision >= 1")
+        else:
+            import math
+
+            if set(payload) != {"capacity", "debtToIncomeRatio"}:
+                raise ValueError("AI_ANALYSIS_REQUESTED requires only capacity and debtToIncomeRatio")
+            for field in ("capacity", "debtToIncomeRatio"):
+                value = payload.get(field)
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                    raise ValueError(f"AI_ANALYSIS_REQUESTED requires numeric {field}")
+            if payload["debtToIncomeRatio"] < 0:
+                raise ValueError("AI_ANALYSIS_REQUESTED requires debtToIncomeRatio >= 0")
 
 
 def main() -> None:

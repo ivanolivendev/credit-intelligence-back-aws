@@ -44,6 +44,7 @@ class IntelligenceApiTest(unittest.TestCase):
             json={
                 "proposalId": "synthetic-1",
                 "operationId": "extract-synthetic-1-r1",
+                "correlationId": "synthetic-operation-1",
                 "payload": {"s3ObjectKey": "proposals/missing.pdf", "documentRevision": 1},
             },
         )

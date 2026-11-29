@@ -22,6 +22,7 @@ class AwsRuntimeConfigTest(unittest.TestCase):
                 "APP_SQS_REQUESTS_URL": "https://sqs.us-east-2.amazonaws.com/123/requests",
                 "APP_SQS_RESULTS_URL": "https://sqs.us-east-2.amazonaws.com/123/results",
                 "APP_DYNAMODB_TABLE": "synthetic-operations",
+                "APP_BEDROCK_MODEL_ID": "us.amazon.nova-micro-v1:0",
             },
             clear=True,
         ):
@@ -30,6 +31,7 @@ class AwsRuntimeConfigTest(unittest.TestCase):
         self.assertEqual("us-east-2", config.region)
         self.assertEqual("synthetic-bucket", config.bucket)
         self.assertEqual("synthetic-operations", config.operations_table)
+        self.assertEqual("us.amazon.nova-micro-v1:0", config.bedrock_model_id)
 
     def test_rejects_missing_resource_configuration(self) -> None:
         from intelligence.aws_runtime import AwsRuntimeConfig
@@ -105,6 +107,18 @@ class FakeDynamo:
         )
 
 
+class FakeBedrock:
+    def __init__(self, error: Exception | None = None) -> None:
+        self.calls: list[dict] = []
+        self.error = error
+
+    def converse(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.error:
+            raise self.error
+        return {"output": {"message": {"content": [{"text": "Capacity is positive; this explanation is not a decision."}]}}}
+
+
 class AwsExtractionWorkerTest(unittest.TestCase):
     def setUp(self) -> None:
         from intelligence.aws_runtime import AwsRuntimeConfig
@@ -115,12 +129,14 @@ class AwsExtractionWorkerTest(unittest.TestCase):
             requests_url="requests",
             results_url="results",
             operations_table="operations",
+            bedrock_model_id="us.amazon.nova-micro-v1:0",
         )
         self.request = {
             "schemaVersion": "1",
             "messageId": "request-1",
             "proposalId": "proposal-1",
             "operationId": "operation-1",
+            "correlationId": "correlation-1",
             "type": "EXTRACTION_REQUESTED",
             "payload": {"documentRevision": 1, "s3ObjectKey": "proposal-1/document.pdf"},
         }
@@ -173,3 +189,72 @@ class AwsExtractionWorkerTest(unittest.TestCase):
             worker.process_one_request()
 
         self.assertEqual([], sqs.deleted)
+
+    def test_processes_ai_analysis_request_and_publishes_explanation_without_decision(self) -> None:
+        from intelligence.aws_runtime import AwsExtractionWorker
+
+        request = self.request | {
+            "type": "AI_ANALYSIS_REQUESTED",
+            "operationId": "explain-operation-1",
+            "payload": {"capacity": 3000.0, "debtToIncomeRatio": 0.36},
+        }
+        bedrock = FakeBedrock()
+        dynamodb = FakeDynamo()
+        sqs = FakeSqs([[{"Body": json.dumps(request), "ReceiptHandle": "ai-receipt"}]])
+        s3 = FakeS3()
+        worker = AwsExtractionWorker(self.config, s3, sqs, dynamodb, now=lambda: 1_000, bedrock=bedrock)
+
+        self.assertTrue(worker.process_one_request())
+
+        result = json.loads(sqs.sent[0]["MessageBody"])
+        self.assertEqual("AI_ANALYSIS_RESULT", result["type"])
+        self.assertEqual("SUCCESS", result["payload"]["status"])
+        self.assertIn("not a decision", result["payload"]["explanation"])
+        self.assertNotIn("decision", result["payload"])
+        self.assertEqual(0, s3.reads)
+        self.assertEqual(1, len(sqs.deleted))
+
+    def test_reuses_completed_ai_explanation_after_redelivery(self) -> None:
+        from intelligence.aws_runtime import AwsExtractionWorker
+
+        request = self.request | {
+            "type": "AI_ANALYSIS_REQUESTED",
+            "operationId": "explain-operation-1",
+            "payload": {"capacity": 3000.0, "debtToIncomeRatio": 0.36},
+        }
+        bedrock = FakeBedrock()
+        dynamodb = FakeDynamo()
+        deliveries = [[{"Body": json.dumps(request), "ReceiptHandle": "first"}], [{"Body": json.dumps(request), "ReceiptHandle": "retry"}]]
+        sqs = FakeSqs(deliveries)
+        worker = AwsExtractionWorker(self.config, FakeS3(), sqs, dynamodb, now=lambda: 1_000, bedrock=bedrock)
+
+        worker.process_one_request()
+        worker.process_one_request()
+
+        self.assertEqual(1, len(bedrock.calls))
+        self.assertEqual(2, len(sqs.sent))
+        self.assertEqual(json.loads(sqs.sent[0]["MessageBody"]), json.loads(sqs.sent[1]["MessageBody"]))
+
+    def test_model_error_returns_safe_unavailable_result_without_leaking_details(self) -> None:
+        from intelligence.aws_runtime import AwsExtractionWorker
+
+        request = self.request | {
+            "type": "AI_ANALYSIS_REQUESTED",
+            "operationId": "explain-operation-failure",
+            "payload": {"capacity": 3000.0, "debtToIncomeRatio": 0.36},
+        }
+        sqs = FakeSqs([[{"Body": json.dumps(request), "ReceiptHandle": "failure"}]])
+        worker = AwsExtractionWorker(
+            self.config,
+            FakeS3(),
+            sqs,
+            FakeDynamo(),
+            now=lambda: 1_000,
+            bedrock=FakeBedrock(RuntimeError("sensitive upstream detail")),
+        )
+
+        worker.process_one_request()
+
+        result = json.loads(sqs.sent[0]["MessageBody"])
+        self.assertEqual({"status": "FAILURE", "errorCode": "EXPLANATION_UNAVAILABLE"}, result["payload"])
+        self.assertNotIn("sensitive", sqs.sent[0]["MessageBody"])

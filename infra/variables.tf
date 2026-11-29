@@ -16,6 +16,10 @@ variable "vpc_cidr" {
 variable "bedrock_model_arn" {
   type    = string
   default = ""
+  validation {
+    condition     = var.bedrock_model_arn == "" || can(regex("^arn:aws:bedrock:us-east-2:[0-9]{12}:inference-profile/us\\.amazon\\.nova-micro-v1:0$", var.bedrock_model_arn))
+    error_message = "B06 currently allows only the active US Nova Micro inference profile in us-east-2."
+  }
 }
 variable "rds_deletion_protection" {
   type    = bool

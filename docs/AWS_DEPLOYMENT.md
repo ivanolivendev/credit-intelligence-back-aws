@@ -10,7 +10,7 @@ O alvo confirmado é a conta de projeto `526808519005`, região `us-east-2`. A c
 - `credit-intelligence-ecs-java-task`: S3 do prefixo de propostas e as filas necessárias ao Java;
 - `credit-intelligence-ecs-python-task`: leitura S3, consumo/publicação SQS e operações condicionais da tabela DynamoDB.
 
-Bedrock não recebe autorização nesta etapa. Sua policy só deve ser acrescentada após escolher um modelo, verificar disponibilidade na região e aprovar o uso de B06.
+O B06 usa somente o perfil Geo `us.amazon.nova-micro-v1:0`, confirmado ativo em `us-east-2`. A inferência pode ser roteada dentro dos EUA (`us-east-1`, `us-east-2`, `us-west-2`) e é cobrada por tokens. Quando `bedrock_model_arn` estiver configurado, a task Python recebe `bedrock:InvokeModel` somente para esse perfil e os três ARNs do modelo, condicionados ao perfil. O payload contém apenas capacidade e razão dívida/renda sintéticas; a IA não calcula nem decide.
 
 ## Sequência segura
 

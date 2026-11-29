@@ -13,7 +13,7 @@ class LocalExtractionTest(unittest.TestCase):
         objects = InMemoryObjectStore()
         objects.put("proposals/p-1/document.pdf", (ROOT / "contracts" / "fixtures" / "synthetic-credit-application.pdf").read_bytes())
         service = ExtractionService(objects)
-        request = {"proposalId": "p-1", "operationId": "extract-p-1-r1", "payload": {"s3ObjectKey": "proposals/p-1/document.pdf", "documentRevision": 1}}
+        request = {"proposalId": "p-1", "operationId": "extract-p-1-r1", "correlationId": "correlation-p-1", "payload": {"s3ObjectKey": "proposals/p-1/document.pdf", "documentRevision": 1}}
 
         first = service.process(request)
         second = service.process(request)
@@ -30,7 +30,7 @@ class LocalExtractionTest(unittest.TestCase):
         objects.put("proposals/p-2/document.pdf", b"not a PDF")
         service = ExtractionService(objects)
 
-        result = service.process({"proposalId": "p-2", "operationId": "extract-p-2-r1", "payload": {"s3ObjectKey": "proposals/p-2/document.pdf", "documentRevision": 1}})
+        result = service.process({"proposalId": "p-2", "operationId": "extract-p-2-r1", "correlationId": "correlation-p-2", "payload": {"s3ObjectKey": "proposals/p-2/document.pdf", "documentRevision": 1}})
 
         self.assertEqual({"status": "FAILURE", "errorCode": "INVALID_DOCUMENT"}, result["payload"])
 
