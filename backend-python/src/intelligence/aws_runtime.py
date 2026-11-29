@@ -30,7 +30,7 @@ class AwsRuntimeConfig:
     processing_lease_seconds: int = 120
 
     @classmethod
-    def from_environment(cls) -> "AwsRuntimeConfig":
+    def from_environment(cls) -> AwsRuntimeConfig:
         required = (
             "AWS_REGION",
             "APP_S3_BUCKET",
@@ -76,7 +76,7 @@ class AwsExtractionWorker:
         self.now = now
 
     @classmethod
-    def from_config(cls, config: AwsRuntimeConfig) -> "AwsExtractionWorker":
+    def from_config(cls, config: AwsRuntimeConfig) -> AwsExtractionWorker:
         import boto3
 
         return cls(
@@ -171,7 +171,7 @@ class AwsExtractionWorker:
     @staticmethod
     def _validate_request(request: Any) -> None:
         if not isinstance(request, dict):
-            raise ValueError("SQS body must be a JSON object")
+            raise TypeError("SQS body must be a JSON object")
         required_strings = ("messageId", "proposalId", "operationId")
         if request.get("schemaVersion") != "1":
             raise ValueError("Unsupported schemaVersion")
@@ -181,7 +181,7 @@ class AwsExtractionWorker:
             raise ValueError("Message envelope has missing required identifiers")
         payload = request.get("payload")
         if not isinstance(payload, dict):
-            raise ValueError("Message payload must be an object")
+            raise TypeError("Message payload must be an object")
         if not isinstance(payload.get("s3ObjectKey"), str) or not payload["s3ObjectKey"]:
             raise ValueError("EXTRACTION_REQUESTED requires a non-empty s3ObjectKey")
         revision = payload.get("documentRevision")
