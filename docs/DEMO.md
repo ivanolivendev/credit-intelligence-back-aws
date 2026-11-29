@@ -1,5 +1,25 @@
 # Roteiro de demonstração
 
+## Estado da validação AWS
+
+| Parte | Evidência atual | Como apresentar |
+|---|---|---|
+| Base e API | Conta `526808519005`, região `us-east-2`; RDS disponível; serviços ECS Java/Python 1/1; API Gateway responde health `UP`. | Jornada cloud implantada; não exibir credenciais nem dados de clientes. |
+| Cognito e Credit Core | Access token Cognito do usuário sintético `analyst` foi aceito; `POST /proposals` retornou `201` e criou uma proposta `DRAFT` sintética. | Demonstra autenticação e gravação. Não há endpoint GET de listagem implementado. |
+| Consult Center | Adapter v3 sandbox está no ECS Java; fixture direta documentada com CPF sintético retornou HTTP 200. | Apresentar como integração de sandbox com dados estáticos; o smoke autenticado da rota ainda precisa ser repetido com sessão Cognito válida. |
+| Bedrock | Código e IAM do perfil Geo Nova Micro estão implantados; chamada de inferência pela task Python foi recusada durante verificação da conta AWS. | Apresentar arquitetura e fallback `EXPLANATION_UNAVAILABLE`; não apresentar texto gerado por IA como evidência. |
+| Qualidade | CI remoto aprovou contratos, Python, Java/Testcontainers, imagens e Terraform; os gates Java de mutation/quality e E2E também foram acrescentados e executados na branch. | Usar os checks da branch como evidência; não afirmar rollback ECS ou pipeline OIDC em produção. |
+| Observabilidade cloud | Correlação e métricas existem no código; AMP, AMG, ADOT e traces exportados não estão provisionados. | Mostrar somente métricas locais ou endpoints internos existentes, sem alegar dashboards/traces cloud. |
+
+## Pré-voo AWS
+
+1. Confirme a identidade e região com `aws sts get-caller-identity --profile credit-demo` e `aws configure get region --profile credit-demo`.
+2. Confirme os serviços ECS `credit-intelligence-java` e `credit-intelligence-python` em `1/1`, o RDS `available` e a API Gateway antes de abrir a demo.
+3. Faça uma chamada sem token e confirme `401`; com usuário sintético Cognito `analyst`, valide apenas operações de demonstração autorizadas.
+4. Use somente os valores e fixtures sintéticos documentados. Não registre JWT, payload de documento, CPF ou saída bruta do bureau.
+5. Bedrock só pode ser demonstrado após uma invocação bem-sucedida seguida pela confirmação de que o resultado chegou à proposta sem mudar seu estado ou decisão humana.
+6. Ao final, encerre a janela de demo seguindo o plano de limpeza revisado em `AWS_DEPLOYMENT.md`; não desative proteção do RDS nem destrua recursos automaticamente.
+
 ## Jornada local comprovada
 
 1. Apresente `ARCHITECTURE.md`: Credit Core mantém domínio e decisão humana; Intelligence Service apenas extrai e explica dados já calculados.
@@ -17,4 +37,4 @@
 
 ## Limites que devem ser ditos na entrevista
 
-LocalStack e o mock de Bedrock não são AWS/Bedrock reais. Consult Center, Bedrock, AMP/AMG/ADOT, smoke AWS e rollback de ECS exigem a janela AWS autorizada, dados sintéticos e as credenciais/sandbox correspondentes. Nunca demonstrar esses itens como concluídos antes dessa execução.
+LocalStack e o mock de Bedrock não são AWS/Bedrock reais. A base AWS, a API, Cognito e o deploy do adapter Consult Center estão comprovados conforme a tabela; a chamada de inferência Bedrock, o smoke autenticado da rota do bureau, AMP/AMG/ADOT e rollback ECS permanecem pendentes. Nunca demonstrar esses itens como concluídos antes da evidência indicada.

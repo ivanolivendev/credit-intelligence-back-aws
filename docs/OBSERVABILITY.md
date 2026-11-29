@@ -12,4 +12,8 @@ Validação local:
 docker run --rm -v "${PWD}:/workspace" -w /workspace/backend-java maven:3.9.9-eclipse-temurin-21 mvn -q -Dtest=ProposalControllerRestTest test
 ```
 
-AMP, AMG, ADOT ECS e um backend de traces ainda exigem o provisionamento AWS autorizado. Assim, esta instrumentação não é evidência de observabilidade cloud ativa.
+## Estado AWS
+
+As aplicações Java e Python estão implantadas em ECS, mas AMP, AMG, ADOT ECS e um backend de traces ainda não foram provisionados. Portanto, não há dashboards, remote write ou traces distribuídos cloud comprovados. Não exponha `/metrics` ou `/actuator/prometheus` pela API Gateway.
+
+Para completar esta etapa, provisionar a coleta privada com ADOT, configurar AMP e dashboard AMG somente após revisar o plano/custo, verificar amostras de ambas as aplicações e confirmar correlação de traces em uma jornada sintética. Até lá, a evidência limita-se às métricas e correlação locais e aos logs disponíveis no ECS.
