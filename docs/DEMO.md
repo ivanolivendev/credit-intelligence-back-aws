@@ -7,8 +7,8 @@
 | Base e API | Conta `526808519005`, região `us-east-2`; RDS disponível; serviços ECS Java/Python 1/1; API Gateway responde health `UP`. | Jornada cloud implantada; não exibir credenciais nem dados de clientes. |
 | Cognito e Credit Core | Access token Cognito do usuário sintético `analyst` foi aceito; `POST /proposals` retornou `201` e criou uma proposta `DRAFT` sintética. | Demonstra autenticação e gravação. Não há endpoint GET de listagem implementado. |
 | Consult Center | Adapter v3 sandbox está no ECS Java; fixture direta documentada retornou HTTP 200; rota autenticada de proposta sintética retornou HTTP 202, `AVAILABLE` e referência segura `consult-center-4042`. | Apresentar como integração de sandbox com dados estáticos. O resultado é uma referência técnica, sem exibir dados brutos do bureau. |
-| Bedrock | Em 2026-11-29, uma task Fargate descartável com a mesma task definition e role do worker Python invocou o Nova Micro com métricas sintéticas e terminou com sucesso. | A chamada direta pela role do worker está comprovada; ainda falta comprovar fila, retorno ao Java e persistência da explicação na proposta. Não apresentar a integração ponta a ponta como concluída. |
-| Qualidade | CI remoto aprovou contratos, Python, Java/Testcontainers, imagens e Terraform; os gates Java de mutation/quality e E2E também foram acrescentados e executados na branch. | Usar os checks da branch como evidência; não afirmar rollback ECS ou pipeline OIDC em produção. |
+| Bedrock | Em 2026-11-29, a jornada AWS autenticada concluiu a extração sintética e gravou `AI_ANALYSIS_RESULT/SUCCESS` na tabela DynamoDB. As filas de requests/results e DLQs ficaram vazias; ECS Java/Python estavam 1/1 e não houve erros Java recentes. | A inferência real, o armazenamento do resultado pelo worker e o consumo da fila pelo Java estão comprovados. Não afirmar leitura direta do dossiê no PostgreSQL: a API não expõe endpoint GET para isso. |
+| Qualidade e rollback | CI remoto aprovou contratos, Python, Java/Testcontainers, imagens, Terraform, E2E, mutation e qualidade Java. Rollback ECS manual foi exercitado: task definition idêntica de teste revision 6 e retorno à revision 4. | O serviço voltou a 1/1; health `200`, rota protegida sem token `401`, rollout `COMPLETED` e target saudável. O rollback automático do workflow após falha e o deploy OIDC pela branch `main` ainda não foram exercitados. |
 | Observabilidade cloud | Correlação e métricas existem no código; AMP, AMG, ADOT e traces exportados não estão provisionados. | Mostrar somente métricas locais ou endpoints internos existentes, sem alegar dashboards/traces cloud. |
 
 ## Pré-voo AWS
@@ -18,7 +18,7 @@
 3. Confirme o RDS `available` e a API Gateway antes de abrir a demo.
 4. Com usuário sintético Cognito `analyst`, valide apenas operações de demonstração autorizadas.
 5. Use somente os valores e fixtures sintéticos documentados. Não registre JWT, payload de documento, CPF ou saída bruta do bureau.
-6. Bedrock só pode ser demonstrado após uma invocação bem-sucedida seguida pela confirmação de que o resultado chegou à proposta sem mudar seu estado ou decisão humana.
+6. Bedrock pode ser demonstrado com a evidência da jornada autenticada de 2026-11-29: operação `AI_ANALYSIS_RESULT/SUCCESS` no DynamoDB e fila de resultados drenada. Não exiba o texto de explicação nem alegue leitura direta do dossiê no PostgreSQL.
 7. Ao final, encerre a janela de demo seguindo o plano de limpeza revisado em `AWS_DEPLOYMENT.md`; não desative proteção do RDS nem destrua recursos automaticamente.
 
 ## Jornada local comprovada
@@ -38,4 +38,4 @@
 
 ## Limites que devem ser ditos na entrevista
 
-LocalStack e o mock de Bedrock não são AWS/Bedrock reais. A base AWS, a API, Cognito e a chamada autenticada ao adapter Consult Center sandbox estão comprovados conforme a tabela; a chamada de inferência Bedrock, AMP/AMG/ADOT e rollback ECS permanecem pendentes. Nunca demonstrar esses itens como concluídos antes da evidência indicada.
+LocalStack e o mock de Bedrock não são AWS/Bedrock reais. A base AWS, API, Cognito, Consult Center sandbox, jornada Bedrock AWS e rollback ECS manual estão comprovados conforme a tabela. AMP/AMG/ADOT, deploy OIDC e rollback automático do workflow permanecem pendentes. Nunca demonstrar esses itens como concluídos antes da evidência indicada.
