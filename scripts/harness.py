@@ -5,14 +5,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+EXPECTED_AWS_ACCOUNT_ID = "526808519005"
+EXPECTED_AWS_REGION = "us-east-2"
 
 
 def run(command: list[str], cwd: Path = ROOT) -> None:
@@ -70,6 +74,82 @@ def quality() -> None:
 def unavailable(name: str) -> None:
     if not command_exists(name):
         raise SystemExit(f"{name} is not installed; see docs/HARNESS.md")
+
+
+def aws_json(arguments: list[str]) -> dict:
+    command = ["aws", *arguments, "--region", EXPECTED_AWS_REGION, "--output", "json"]
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False)
+    if result.returncode:
+        raise SystemExit(f"AWS CLI {arguments[0]} failed; verify the active identity and read permissions.")
+    try:
+        return json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        raise SystemExit(f"AWS CLI {arguments[0]} returned invalid JSON.") from error
+
+
+def http_status(url: str) -> tuple[int, bytes]:
+    try:
+        with urllib.request.urlopen(url, timeout=15) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read()
+
+
+def smoke_aws() -> None:
+    unavailable("aws")
+    base_url = os.environ.get("AWS_SMOKE_URL", "").rstrip("/")
+    if not base_url.startswith("https://"):
+        raise SystemExit("Set AWS_SMOKE_URL to the HTTPS API Gateway base URL.")
+
+    identity = aws_json(["sts", "get-caller-identity"])
+    if identity.get("Account") != EXPECTED_AWS_ACCOUNT_ID:
+        raise SystemExit(f"Refusing smoke against unexpected AWS account {identity.get('Account', 'unknown')}.")
+
+    response = aws_json(
+        [
+            "ecs",
+            "describe-services",
+            "--cluster",
+            "credit-intelligence-cluster",
+            "--services",
+            "credit-intelligence-java",
+            "credit-intelligence-python",
+        ]
+    )
+    services = response.get("services", [])
+    failures = response.get("failures", [])
+    if failures or len(services) != 2:
+        raise SystemExit("Expected both Credit Intelligence ECS services; check deployment and read permissions.")
+    for service in services:
+        if service.get("status") != "ACTIVE" or service.get("desiredCount", 0) < 1 or service.get("runningCount") != service.get("desiredCount"):
+            raise SystemExit(f"ECS service {service.get('serviceName', 'unknown')} is not stable at desired capacity.")
+
+    health_status, health_body = http_status(f"{base_url}/actuator/health")
+    if health_status != 200:
+        raise SystemExit(f"API health endpoint returned HTTP {health_status}, expected 200.")
+    try:
+        health = json.loads(health_body)
+    except json.JSONDecodeError as error:
+        raise SystemExit("API health endpoint did not return JSON.") from error
+    if health.get("status") != "UP":
+        raise SystemExit("API health endpoint did not report UP.")
+
+    auth_status, _ = http_status(f"{base_url}/proposals")
+    if auth_status != 401:
+        raise SystemExit(f"Unauthenticated /proposals returned HTTP {auth_status}, expected 401.")
+
+    print(
+        json.dumps(
+            {
+                "account": identity["Account"],
+                "region": EXPECTED_AWS_REGION,
+                "ecs_services": {service["serviceName"]: "stable" for service in services},
+                "api_health": "UP",
+                "unauthenticated_proposals": 401,
+            },
+            sort_keys=True,
+        )
+    )
 
 
 def terraform() -> str:
@@ -210,7 +290,7 @@ def main() -> None:
     elif command == "mutation":
         mutation()
     elif command == "smoke-aws":
-        unavailable("aws")
+        smoke_aws()
 
 
 if __name__ == "__main__":

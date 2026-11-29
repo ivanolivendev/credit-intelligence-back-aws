@@ -13,12 +13,13 @@
 
 ## Pré-voo AWS
 
-1. Confirme a identidade e região com `aws sts get-caller-identity --profile credit-demo` e `aws configure get region --profile credit-demo`.
-2. Confirme os serviços ECS `credit-intelligence-java` e `credit-intelligence-python` em `1/1`, o RDS `available` e a API Gateway antes de abrir a demo.
-3. Faça uma chamada sem token e confirme `401`; com usuário sintético Cognito `analyst`, valide apenas operações de demonstração autorizadas.
-4. Use somente os valores e fixtures sintéticos documentados. Não registre JWT, payload de documento, CPF ou saída bruta do bureau.
-5. Bedrock só pode ser demonstrado após uma invocação bem-sucedida seguida pela confirmação de que o resultado chegou à proposta sem mudar seu estado ou decisão humana.
-6. Ao final, encerre a janela de demo seguindo o plano de limpeza revisado em `AWS_DEPLOYMENT.md`; não desative proteção do RDS nem destrua recursos automaticamente.
+1. Rode `powershell -ExecutionPolicy Bypass -File scripts/harness.ps1 smoke-aws` com `AWS_SMOKE_URL` apontando para o API Gateway. O smoke somente lê identidade/ECS e consulta health/rota protegida; o resultado comprovado foi conta `526808519005`, região `us-east-2`, serviços ECS estáveis, health `UP` e `/proposals` sem JWT retornando `401`.
+2. Confirme a identidade e região com `aws sts get-caller-identity --profile credit-demo` e `aws configure get region --profile credit-demo`.
+3. Confirme o RDS `available` e a API Gateway antes de abrir a demo.
+4. Com usuário sintético Cognito `analyst`, valide apenas operações de demonstração autorizadas.
+5. Use somente os valores e fixtures sintéticos documentados. Não registre JWT, payload de documento, CPF ou saída bruta do bureau.
+6. Bedrock só pode ser demonstrado após uma invocação bem-sucedida seguida pela confirmação de que o resultado chegou à proposta sem mudar seu estado ou decisão humana.
+7. Ao final, encerre a janela de demo seguindo o plano de limpeza revisado em `AWS_DEPLOYMENT.md`; não desative proteção do RDS nem destrua recursos automaticamente.
 
 ## Jornada local comprovada
 
