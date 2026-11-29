@@ -102,6 +102,11 @@ resource "aws_security_group" "alb" {
     cidr_blocks = [var.vpc_cidr]
   }
 }
+resource "aws_security_group" "api_vpc_link" {
+  count       = var.enable_api_edge ? 1 : 0
+  name_prefix = "${local.name}-vpc-link-"
+  vpc_id      = aws_vpc.this.id
+}
 resource "aws_security_group" "task" {
   name_prefix = "${local.name}-task-"
   vpc_id      = aws_vpc.this.id
@@ -136,6 +141,14 @@ resource "aws_security_group" "aws_endpoints" {
 resource "aws_vpc_security_group_egress_rule" "alb_to_java" {
   security_group_id            = aws_security_group.alb.id
   referenced_security_group_id = aws_security_group.task.id
+  from_port                    = 8080
+  to_port                      = 8080
+  ip_protocol                  = "tcp"
+}
+resource "aws_vpc_security_group_egress_rule" "vpc_link_to_alb" {
+  count                        = var.enable_api_edge ? 1 : 0
+  security_group_id            = aws_security_group.api_vpc_link[0].id
+  referenced_security_group_id = aws_security_group.alb.id
   from_port                    = 8080
   to_port                      = 8080
   ip_protocol                  = "tcp"
@@ -582,12 +595,13 @@ resource "aws_ecs_task_definition" "python" {
   }
 }
 resource "aws_ecs_service" "java" {
-  count           = var.deploy_services ? 1 : 0
-  name            = "${local.name}-java"
-  cluster         = aws_ecs_cluster.this.id
-  task_definition = aws_ecs_task_definition.java[0].arn
-  desired_count   = 1
-  launch_type     = "FARGATE"
+  count                             = var.deploy_services ? 1 : 0
+  name                              = "${local.name}-java"
+  cluster                           = aws_ecs_cluster.this.id
+  task_definition                   = aws_ecs_task_definition.java[0].arn
+  desired_count                     = 1
+  launch_type                       = "FARGATE"
+  health_check_grace_period_seconds = 180
   network_configuration {
     subnets          = values(aws_subnet.private)[*].id
     security_groups  = [aws_security_group.task.id]
@@ -663,7 +677,7 @@ resource "aws_apigatewayv2_vpc_link" "java" {
   count              = var.enable_api_edge ? 1 : 0
   name               = "${local.name}-java"
   subnet_ids         = values(aws_subnet.private)[*].id
-  security_group_ids = [aws_security_group.alb.id]
+  security_group_ids = [aws_security_group.api_vpc_link[0].id]
 }
 resource "aws_apigatewayv2_api" "http" {
   count         = var.enable_api_edge ? 1 : 0
