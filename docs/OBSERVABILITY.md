@@ -2,7 +2,7 @@
 
 O Credit Core expõe `/actuator/health` e, para o coletor interno, `/actuator/prometheus` via Micrometer. O Intelligence Service expõe `/health` e `/metrics` no formato Prometheus. Esses endpoints não devem ser publicados pela borda; no deploy, o coletor ADOT deve acessá-los dentro da task/rede privada e fazer remote write para AMP.
 
-As APIs aceitam ou geram `X-Correlation-Id`, devolvem o mesmo valor ao cliente e o Java o insere no MDC durante a requisição. O Java usa Micrometer Tracing/OpenTelemetry e o Python cria spans API compatíveis com W3C `traceparent`; o runtime Python preserva o carrier recebido até que um exporter/collector seja configurado. A métrica Python usa somente o template da rota (por exemplo, `/health`), nunca identificadores de proposta, conteúdo de documento, renda, tokens ou dados pessoais como label.
+As APIs aceitam ou geram `X-Correlation-Id`, devolvem o mesmo valor ao cliente e o Java o insere no MDC durante a requisição. O Python cria spans API compatíveis com W3C `traceparent`; o runtime preserva o carrier recebido até que um exporter/collector seja configurado. A métrica Python usa somente o template da rota (por exemplo, `/health`), nunca identificadores de proposta, conteúdo de documento, renda, tokens ou dados pessoais como label.
 
 Validação local:
 
