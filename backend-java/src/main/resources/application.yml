@@ -10,3 +10,5 @@ app.security.enabled: ${APP_SECURITY_ENABLED:false}
 app.security.issuer: ${APP_SECURITY_ISSUER:}
 app.security.audience: ${APP_SECURITY_AUDIENCE:}
 management.endpoints.web.exposure.include: health,prometheus
+management.tracing.sampling.probability: 1.0
+logging.pattern.level: "%5p [corr:%X{correlationId:-}]"

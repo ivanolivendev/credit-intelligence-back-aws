@@ -22,10 +22,12 @@ class IntelligenceApiTest(unittest.TestCase):
         self.assertEqual({"status": "UP"}, response.json())
 
     def test_exposes_prometheus_metrics_and_propagates_correlation_id(self) -> None:
-        response = self.client.get("/health", headers={"X-Correlation-Id": "synthetic-operation-1"})
+        traceparent = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"
+        response = self.client.get("/health", headers={"X-Correlation-Id": "synthetic-operation-1", "traceparent": traceparent})
         metrics = self.client.get("/metrics")
 
         self.assertEqual("synthetic-operation-1", response.headers["X-Correlation-Id"])
+        self.assertEqual(traceparent, response.headers["traceparent"])
         self.assertEqual(200, metrics.status_code)
         self.assertIn("intelligence_http_requests_total", metrics.text)
         self.assertIn("intelligence_http_request_duration_seconds", metrics.text)
