@@ -126,7 +126,7 @@ try {
     if (-not (Test-Path -LiteralPath $fixture)) {
         throw 'The checked-in synthetic PDF fixture is missing.'
     }
-    $createdObjectKey = "synthetic/bedrock-smoke/$([guid]::NewGuid().ToString('N')).pdf"
+    $createdObjectKey = "proposals/synthetic/bedrock-smoke/$([guid]::NewGuid().ToString('N')).pdf"
     $null = & aws s3 cp $fixture "s3://$bucket/$createdObjectKey" --region $region --profile $profile 2>$null
     if ($LASTEXITCODE -ne 0) {
         throw 'Could not upload the synthetic fixture to the approved bucket.'
