@@ -49,6 +49,24 @@ def unit() -> None:
         run(["docker", "run", "--rm", "-v", f"{ROOT}:/workspace", "-w", "/workspace/backend-java", "maven:3.9.9-eclipse-temurin-21", "mvn", "-B", "test"])
 
 
+def lint() -> None:
+    run([sys.executable, "-m", "ruff", "check", "backend-python/src", "tests"])
+
+
+def quality() -> None:
+    environment = __import__("os").environ.copy()
+    environment["PYTHONPATH"] = str(ROOT / "backend-python" / "src")
+    result = subprocess.run(
+        [sys.executable, "-m", "coverage", "run", "--source=backend-python/src", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"],
+        cwd=ROOT,
+        env=environment,
+        check=False,
+    )
+    if result.returncode:
+        raise SystemExit(result.returncode)
+    run([sys.executable, "-m", "coverage", "report", "--fail-under=70"])
+
+
 def unavailable(name: str) -> None:
     if not command_exists(name):
         raise SystemExit(f"{name} is not installed; see docs/HARNESS.md")
@@ -136,6 +154,10 @@ def main() -> None:
         contracts()
     elif command == "unit":
         unit()
+    elif command == "lint":
+        lint()
+    elif command == "quality":
+        quality()
     elif command == "up":
         compose_up()
     elif command == "down":
