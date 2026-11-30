@@ -17,7 +17,7 @@
 2. Confirme a identidade e região com `aws sts get-caller-identity --profile credit-demo` e `aws configure get region --profile credit-demo`.
 3. Confirme o RDS `available` e a API Gateway antes de abrir a demo.
 4. Com usuário sintético Cognito `analyst`, valide apenas operações de demonstração autorizadas.
-5. Use somente os valores e fixtures sintéticos documentados. Para validar a integração do birô publicada, execute `powershell -ExecutionPolicy Bypass -File scripts/bureau-smoke.ps1`; informe a senha apenas no prompt seguro. O script usa a proposta sintética existente e imprime somente o rótulo do cenário e o status HTTP. Não registre JWT, senha, CPF ou saída bruta do bureau.
+5. Use somente os valores e fixtures sintéticos documentados. Para validar a integração do birô publicada, execute `powershell -ExecutionPolicy Bypass -File scripts/bureau-smoke.ps1 -PasswordFile .\analyst-password.txt`; alternativamente, omita o argumento e informe a senha no prompt seguro. O arquivo local é ignorado pelo Git. O script usa a proposta sintética existente e imprime somente o rótulo do cenário e o status HTTP. Não registre JWT, senha, CPF ou saída bruta do bureau.
 6. Bedrock pode ser demonstrado com a evidência da jornada autenticada de 2026-11-29: operação `AI_ANALYSIS_RESULT/SUCCESS` no DynamoDB e fila de resultados drenada. Não exiba o texto de explicação nem alegue leitura direta do dossiê no PostgreSQL.
 7. Ao final, encerre a janela de demo seguindo o plano de limpeza revisado em `AWS_DEPLOYMENT.md`; não desative proteção do RDS nem destrua recursos automaticamente.
 

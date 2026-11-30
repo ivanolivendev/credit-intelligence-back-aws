@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+/analyst-password.txt
 target/
 build/
 dist/

@@ -1,6 +1,7 @@
 param(
     [string]$ExistingProposalId = '0d65a7ce-a30c-475d-ba41-9b48708b569c',
-    [string]$Profile = 'credit-demo'
+    [string]$Profile = 'credit-demo',
+    [string]$PasswordFile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -38,7 +39,19 @@ try {
         throw 'Could not resolve the approved API Gateway endpoint.'
     }
 
-    $securePassword = Read-Host 'Senha do usuário sintético analyst' -AsSecureString
+    if ($PasswordFile) {
+        if (-not (Test-Path -LiteralPath $PasswordFile -PathType Leaf)) {
+            throw 'PasswordFile was not found.'
+        }
+        $passwordText = [System.IO.File]::ReadAllText((Resolve-Path -LiteralPath $PasswordFile)).TrimEnd("`r", "`n")
+        if ([string]::IsNullOrWhiteSpace($passwordText)) {
+            throw 'PasswordFile is empty.'
+        }
+        $securePassword = ConvertTo-SecureString $passwordText -AsPlainText -Force
+        Remove-Variable passwordText -ErrorAction SilentlyContinue
+    } else {
+        $securePassword = Read-Host 'Senha do usuário sintético analyst' -AsSecureString
+    }
     $passwordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
     $plainPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPointer)
     $authBody = @{
@@ -99,5 +112,5 @@ try {
     if ($passwordPointer -ne [IntPtr]::Zero) {
         [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPointer)
     }
-    Remove-Variable securePassword, plainPassword, authBody, auth, accessToken, headers, response, body -ErrorAction SilentlyContinue
+    Remove-Variable securePassword, passwordText, plainPassword, authBody, auth, accessToken, headers, response, body -ErrorAction SilentlyContinue
 }
