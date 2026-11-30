@@ -19,10 +19,12 @@ Não criar oitava skill de monitoramento do saldo de tokens (explicitamente desc
 - lint: Checkstyle/Ruff e arquitetura
 - quality: cobertura/complexidade/ArchUnit
 - mutation: PIT em job separado
-- e2e: jornada API
+- e2e: jornada API local Java → SQS → Python → SQS → Java
 - smoke-aws: validação pós-deploy com dados sintéticos
-- infra-plan: Terraform fmt/validate/plan; apply separado e autorizado
+- infra-plan: Terraform fmt/init/validate offline; o plano autenticado e apply permanecem separados e autorizados
 Usar scripts do repositório como única interface e reutilizá-los no CI. A interface reproduzível é `scripts/harness.py`: no Windows, execute `powershell -ExecutionPolicy Bypass -File scripts/harness.ps1 <comando>`; em Linux/macOS, `scripts/harness.sh <comando>`. `integration` inicia o LocalStack por Docker e usa a `.venv` local; `unit` usa Docker apenas para o Maven isolado. Os comandos que requerem Docker, Terraform ou AWS falham claramente se a ferramenta não estiver presente.
+
+`smoke-aws` é somente leitura. Configure `AWS_SMOKE_URL` com a URL HTTPS do API Gateway e credenciais AWS ativas para a conta aprovada. O comando fixa a região `us-east-2` e a conta `526808519005`, verifica que os dois serviços ECS estão na capacidade desejada, que `/actuator/health` retorna `UP`, `/proposals` sem JWT retorna `401` e a rota pública `/actuator/prometheus` retorna `404`. Não cria propostas nem imprime credenciais ou payloads.
 
 ## Guardrails
 Critério de pronto: comportamento aceito, testes executados, gates atendidos, contratos/documentos atualizados quando necessário, PR com evidências, nenhum segredo e escopo intacto. Risco alto exige revisão mais profunda; baixo risco exige apenas validações pertinentes. Limitar reiterações e impedir correções especulativas; não reexecutar tudo por hábito. Não armazenar logs integrais sensíveis no contexto. Não criar duplicação de fonte de verdade entre Markdown e GitHub Issues: backlog é mapa de dependências, Issues são execução, PROGRESS é checkpoint.

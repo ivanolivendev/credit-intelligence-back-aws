@@ -8,27 +8,37 @@ permissions:
   contents: read
   id-token: write
 
+concurrency:
+  group: credit-intelligence-aws-deploy
+  cancel-in-progress: false
+
 jobs:
   deploy:
-    if: ${{ vars.AWS_DEPLOY_ROLE_ARN != '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.11' }
+      - name: Require deployment configuration
+        env:
+          AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          AWS_SMOKE_URL: ${{ vars.AWS_SMOKE_URL }}
+        run: |
+          test -n "$AWS_DEPLOY_ROLE_ARN"
+          test -n "$AWS_SMOKE_URL"
       - uses: aws-actions/configure-aws-credentials@v5
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-east-2
+          role-session-name: credit-intelligence-${{ github.run_id }}
       - uses: aws-actions/amazon-ecr-login@v2
         id: ecr
       - name: Build and publish immutable images
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
           SHA: ${{ github.sha }}
-        run: |
-          docker build --tag "$REGISTRY/credit-intelligence-java:$SHA" backend-java
-          docker build --tag "$REGISTRY/credit-intelligence-python:$SHA" backend-python
-          docker push "$REGISTRY/credit-intelligence-java:$SHA"
-          docker push "$REGISTRY/credit-intelligence-python:$SHA"
+          PUBLISH_OTEL: 'true'
+        run: python scripts/publish_ecr_images.py
       - name: Record revisions for rollback
         id: previous
         run: |
@@ -67,13 +77,24 @@ jobs:
           AWS_SMOKE_URL: ${{ vars.AWS_SMOKE_URL }}
         run: |
           test -n "$AWS_SMOKE_URL"
-          curl --fail --show-error --silent --retry 3 --retry-all-errors --max-time 15 "${AWS_SMOKE_URL%/}/actuator/health"
+          API_ROOT=${AWS_SMOKE_URL%/}
+          curl --fail --show-error --silent --retry 3 --retry-all-errors --max-time 15 "$API_ROOT/actuator/health"
+          status=$(curl --show-error --silent --output /dev/null --write-out '%{http_code}' --max-time 15 "$API_ROOT/proposals")
+          test "$status" = "401"
+          status=$(curl --show-error --silent --output /dev/null --write-out '%{http_code}' --max-time 15 "$API_ROOT/actuator/prometheus")
+          test "$status" = "404"
       - name: Roll back services after a failed deployment check
         if: ${{ failure() && steps.previous.outputs.java_task != '' && steps.previous.outputs.python_task != '' }}
         env:
           PREVIOUS_JAVA_TASK: ${{ steps.previous.outputs.java_task }}
           PREVIOUS_PYTHON_TASK: ${{ steps.previous.outputs.python_task }}
+          AWS_SMOKE_URL: ${{ vars.AWS_SMOKE_URL }}
         run: |
           aws ecs update-service --cluster credit-intelligence-cluster --service credit-intelligence-java --task-definition "$PREVIOUS_JAVA_TASK" --force-new-deployment
           aws ecs update-service --cluster credit-intelligence-cluster --service credit-intelligence-python --task-definition "$PREVIOUS_PYTHON_TASK" --force-new-deployment
           aws ecs wait services-stable --cluster credit-intelligence-cluster --services credit-intelligence-java credit-intelligence-python
+          curl --fail --show-error --silent --retry 3 --retry-all-errors --max-time 15 "${AWS_SMOKE_URL%/}/actuator/health"
+          status=$(curl --show-error --silent --output /dev/null --write-out '%{http_code}' --max-time 15 "${AWS_SMOKE_URL%/}/proposals")
+          test "$status" = "401"
+          status=$(curl --show-error --silent --output /dev/null --write-out '%{http_code}' --max-time 15 "${AWS_SMOKE_URL%/}/actuator/prometheus")
+          test "$status" = "404"

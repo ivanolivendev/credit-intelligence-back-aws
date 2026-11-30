@@ -2,10 +2,10 @@
 name = "credit-intelligence-service"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["boto3>=1.35,<2.0", "fastapi>=0.115,<1.0", "uvicorn[standard]>=0.30,<1.0"]
+dependencies = ["boto3>=1.35,<2.0", "fastapi>=0.115,<1.0", "opentelemetry-api>=1.28,<2.0", "opentelemetry-exporter-otlp>=1.28,<2.0", "opentelemetry-instrumentation-botocore>=0.49b0,<1.0", "opentelemetry-propagator-aws-xray>=1.0.0,<2.0", "opentelemetry-sdk>=1.28,<2.0", "opentelemetry-sdk-extension-aws>=2.0,<3.0", "prometheus-client>=0.21,<1.0", "uvicorn[standard]>=0.30,<1.0"]
 
 [project.optional-dependencies]
-test = ["pytest>=8,<9", "ruff>=0.8,<1.0"]
+test = ["coverage>=7,<8", "httpx>=0.27,<1.0", "pytest>=8,<9", "ruff>=0.8,<1.0"]
 
 [tool.ruff]
 line-length = 120

@@ -54,4 +54,4 @@ class ExtractionService:
 
     @staticmethod
     def _result(request: dict, payload: dict) -> dict:
-        return {"schemaVersion": "1", "messageId": f"result-{request['operationId']}", "proposalId": request["proposalId"], "operationId": request["operationId"], "type": "EXTRACTION_RESULT", "payload": payload}
+        return {"schemaVersion": "1", "messageId": f"result-{request['operationId']}", "proposalId": request["proposalId"], "operationId": request["operationId"], "correlationId": request["correlationId"], "type": "EXTRACTION_RESULT", "payload": payload}

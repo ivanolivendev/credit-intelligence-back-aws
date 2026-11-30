@@ -8,6 +8,8 @@ deploy_services              = false
 enable_github_oidc           = false
 enable_budget_alert          = false
 monthly_budget_limit_usd     = 30
+# B06 is optional; when enabled use the account-scoped US Nova Micro Geo inference profile ARN.
+# bedrock_model_arn = "arn:aws:bedrock:us-east-2:<account-id>:inference-profile/us.amazon.nova-micro-v1:0"
 # Set both immutable ECR image digests and deploy_services=true only after an approved plan.
 # java_image      = "<account>.dkr.ecr.us-east-2.amazonaws.com/credit-intelligence-java@sha256:<digest>"
 # python_image    = "<account>.dkr.ecr.us-east-2.amazonaws.com/credit-intelligence-python@sha256:<digest>"

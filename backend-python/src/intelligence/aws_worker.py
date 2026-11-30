@@ -33,7 +33,7 @@ class LocalStackExtractionWorker:
         operation_id = f"extract-{proposal_id}-r1"
         key = f"proposals/{proposal_id}/document.pdf"
         self.s3.put_object(Bucket=self.bucket, Key=key, Body=fixture.read_bytes(), ContentType="application/pdf")
-        request = {"schemaVersion": "1", "messageId": str(uuid.uuid4()), "proposalId": proposal_id, "operationId": operation_id, "type": "EXTRACTION_REQUESTED", "payload": {"s3ObjectKey": key, "documentRevision": 1}}
+        request = {"schemaVersion": "1", "messageId": str(uuid.uuid4()), "proposalId": proposal_id, "operationId": operation_id, "correlationId": operation_id, "type": "EXTRACTION_REQUESTED", "payload": {"s3ObjectKey": key, "documentRevision": 1}}
         self.sqs.send_message(QueueUrl=self._queue_url(self.requests), MessageBody=json.dumps(request))
         message = self.sqs.receive_message(QueueUrl=self._queue_url(self.requests), MaxNumberOfMessages=1, WaitTimeSeconds=1)["Messages"][0]
         result = self._process(json.loads(message["Body"]))

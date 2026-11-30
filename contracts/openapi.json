@@ -8,7 +8,7 @@
     },
     "/proposals/{proposalId}": {"get": {"summary": "Get a visible proposal", "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}}}},
     "/proposals/{proposalId}/submit": {"post": {"summary": "Confirm PDF and request extraction", "responses": {"202": {"description": "Accepted"}, "409": {"description": "Already submitted"}}}},
-    "/proposals/{proposalId}/bureau": {"post": {"summary": "Run manual bureau query", "responses": {"202": {"description": "Accepted"}, "503": {"description": "Bureau unavailable"}}}},
+    "/proposals/{proposalId}/bureau": {"post": {"summary": "Run manual bureau query", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["cpf"], "properties": {"cpf": {"type": "string", "description": "CPF to query in the sandbox; forwarded to the provider without a local scenario allowlist."}}}}}}, "responses": {"202": {"description": "Accepted"}, "400": {"description": "CPF rejected by provider or missing"}, "503": {"description": "Bureau unavailable"}}}},
     "/proposals/{proposalId}/decision": {"post": {"summary": "Record human decision", "responses": {"200": {"description": "Decision recorded"}, "409": {"description": "Dossier incomplete"}}}},
     "/proposals/{proposalId}/archive": {"post": {"summary": "Archive proposal as admin", "responses": {"200": {"description": "Archived"}, "403": {"description": "Forbidden"}}}}
   }

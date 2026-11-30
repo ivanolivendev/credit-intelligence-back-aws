@@ -11,4 +11,8 @@ class FinancialAnalysisTest {
         assertEquals(new BigDecimal("0.3600"), analysis.debtToIncomeRatio());
         assertEquals(null, analysis.decision());
     }
+    @Test void keeps_debt_to_income_defined_when_income_is_zero() {
+        FinancialAnalysis analysis = FinancialAnalysis.calculate(new FinancialInputs(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO));
+        assertEquals(new BigDecimal("0.0000"), analysis.debtToIncomeRatio());
+    }
 }
