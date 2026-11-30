@@ -30,6 +30,7 @@ class ConsultCenterCreditBureau implements CreditBureauPort {
 
     @Override
     public BureauResult consult(String proposalId) {
+        if (apiToken == null || apiToken.isBlank()) throw new BureauUnavailableException();
         try {
             JsonNode response = client.get()
                     .uri(uriBuilder -> uriBuilder.path("/v3/consultas/credit-bureau")

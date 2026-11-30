@@ -9,6 +9,7 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
@@ -32,7 +33,8 @@ class ApiSecurityConfiguration {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/actuator/health").permitAll()
-                        .requestMatchers("/actuator/prometheus").permitAll()
+                        .requestMatchers("/actuator/prometheus").access((authentication, context) ->
+                                new AuthorizationDecision("127.0.0.1".equals(context.getRequest().getRemoteAddr())))
                         .requestMatchers("/proposals/*/archive").hasRole("ADMIN")
                         .requestMatchers("/proposals/**").hasAnyRole("ANALYST", "ADMIN")
                         .anyRequest().denyAll())
@@ -53,9 +55,9 @@ class ApiSecurityConfiguration {
             throw new IllegalStateException("JWT issuer and audience are required when API security is enabled");
         }
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(issuer + "/.well-known/jwks.json").build();
-        OAuth2TokenValidator<Jwt> audienceValidator = token -> hasAcceptedAudience(token, audience)
+        OAuth2TokenValidator<Jwt> audienceValidator = token -> hasAcceptedAccessToken(token, audience)
                 ? OAuth2TokenValidatorResult.success()
-                : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "JWT audience is not accepted", null));
+                : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "JWT token type or audience is not accepted", null));
         decoder.setJwtValidator(new org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator<>(
                 List.of(JwtValidators.createDefaultWithIssuer(issuer), audienceValidator)));
         return decoder;
@@ -65,6 +67,10 @@ class ApiSecurityConfiguration {
         List<String> audiences = token.getAudience();
         return (audiences != null && audiences.contains(expectedAudience))
                 || expectedAudience.equals(token.getClaimAsString("client_id"));
+    }
+
+    static boolean hasAcceptedAccessToken(Jwt token, String expectedAudience) {
+        return "access".equals(token.getClaimAsString("token_use")) && hasAcceptedAudience(token, expectedAudience);
     }
 }
 

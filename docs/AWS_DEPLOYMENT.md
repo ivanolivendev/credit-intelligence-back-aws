@@ -49,8 +49,10 @@ Para manter a meta, não habilite `enable_nat_gateway`, `enable_private_aws_endp
 
 Não foi executado scale down nem teardown: a URL/API, os dados sintéticos e o ambiente continuam disponíveis para a demonstração até uma janela de limpeza combinada.
 
-## Incremento de observabilidade AWS
+## Estado atual de observabilidade e segredo do bureau
 
-AMP/AMG/ADOT não fazem parte da infraestrutura ativa. O Amazon Managed Grafana exige pelo menos uma licença Editor por workspace, atualmente US$9 por usuário ativo/mês; o AMP cobra por amostras ingeridas, armazenamento e consultas, portanto o custo depende da cardinalidade e frequência de scrape. Um coletor ADOT como sidecar também pode exigir aumentar CPU/memória das tasks Fargate. Antes de ativar, medir séries locais, usar intervalo de scrape conservador, revisar `terraform plan` e o custo agregado da janela. Referências atuais: [preço do Amazon Managed Grafana](https://aws.amazon.com/grafana/pricing/) e [preço do Amazon Managed Service for Prometheus](https://aws.amazon.com/prometheus/pricing/).
+AMP e ADOT fazem parte da infraestrutura ativa; o dashboard da POC roda no Grafana OSS local. Amazon Managed Grafana (AMG) não foi criado. AMP cobra por amostras, armazenamento e consultas; ADOT usa recursos das tasks Fargate, e X-Ray varia com o volume. O Cost Explorer de novembro ainda está estimado e omite esses serviços, então não representa a fatura consolidada. Fontes: [preço do Amazon Managed Grafana](https://aws.amazon.com/grafana/pricing/) e [preço do Amazon Managed Service for Prometheus](https://aws.amazon.com/prometheus/pricing/).
+
+O token do Consult Center deve existir somente em AWS Secrets Manager e ser injetado no container Java como `CONSULT_CENTER_API_TOKEN`. O valor não deve ter fallback versionado. O ARN é fornecido pela variável ignorada `consult_center_api_token_secret_arn`; a role de execução recebe `secretsmanager:GetSecretValue` apenas para esse segredo e para o segredo do RDS. Como uma versão anterior do repositório público continha um valor token-like de sandbox, trate-o como comprometido e rotacione-o no portal do Consult Center antes do próximo deploy.
 
 Referências: [NAT Gateway](https://aws.amazon.com/vpc/pricing/), [Fargate](https://aws.amazon.com/fargate/pricing/), [RDS PostgreSQL](https://aws.amazon.com/rds/postgresql/pricing/), [Bedrock](https://aws.amazon.com/bedrock/pricing/).

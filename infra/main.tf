@@ -394,8 +394,11 @@ resource "aws_iam_role_policy_attachment" "task_execution" {
 }
 data "aws_iam_policy_document" "task_execution_secrets" {
   statement {
-    actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_db_instance.postgres.master_user_secret[0].secret_arn]
+    actions = ["secretsmanager:GetSecretValue"]
+    resources = concat(
+      [aws_db_instance.postgres.master_user_secret[0].secret_arn],
+      var.consult_center_api_token_secret_arn == "" ? [] : [var.consult_center_api_token_secret_arn],
+    )
   }
 }
 resource "aws_iam_role_policy" "task_execution_secrets" {
@@ -694,6 +697,7 @@ locals {
     secrets = [
       { name = "DATABASE_USER", valueFrom = "${aws_db_instance.postgres.master_user_secret[0].secret_arn}:username::" },
       { name = "DATABASE_PASSWORD", valueFrom = "${aws_db_instance.postgres.master_user_secret[0].secret_arn}:password::" },
+      { name = "CONSULT_CENTER_API_TOKEN", valueFrom = var.consult_center_api_token_secret_arn },
     ]
     logConfiguration = {
       logDriver = "awslogs"
@@ -782,6 +786,10 @@ resource "aws_ecs_task_definition" "java" {
   depends_on               = [aws_ecr_repository.collector]
   lifecycle {
     precondition {
+      condition     = length(trimspace(var.consult_center_api_token_secret_arn)) > 0
+      error_message = "deploy_services requires a Consult Center API token ARN in Secrets Manager."
+    }
+    precondition {
       condition     = can(regex("@sha256:[a-f0-9]{64}$", var.java_image))
       error_message = "deploy_services requires java_image pinned to an immutable sha256 digest."
     }
@@ -841,6 +849,10 @@ resource "aws_ecs_service" "java" {
       condition     = var.enable_nat_gateway || var.enable_private_aws_endpoints
       error_message = "ECS services require NAT or the approved private AWS endpoints for image pull, logs, queues and secrets."
     }
+    precondition {
+      condition     = !var.enable_cloud_observability || var.enable_nat_gateway
+      error_message = "Cloud observability exporters require NAT; the private endpoint set does not include AMP or X-Ray."
+    }
   }
 }
 resource "aws_ecs_service" "python" {
@@ -860,6 +872,10 @@ resource "aws_ecs_service" "python" {
     precondition {
       condition     = var.enable_nat_gateway || var.enable_private_aws_endpoints
       error_message = "ECS services require NAT or the approved private AWS endpoints for image pull, logs, queues and secrets."
+    }
+    precondition {
+      condition     = !var.enable_cloud_observability || var.enable_nat_gateway
+      error_message = "Cloud observability exporters require NAT; the private endpoint set does not include AMP or X-Ray."
     }
   }
 }
@@ -891,6 +907,26 @@ resource "aws_lb_listener" "java" {
   default_action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.java[0].arn
+  }
+}
+resource "aws_lb_listener_rule" "block_public_metrics" {
+  count        = var.enable_api_edge ? 1 : 0
+  listener_arn = aws_lb_listener.java[0].arn
+  priority     = 1
+
+  action {
+    type = "fixed-response"
+    fixed_response {
+      content_type = "text/plain"
+      message_body = "Not found"
+      status_code  = "404"
+    }
+  }
+
+  condition {
+    path_pattern {
+      values = ["/actuator/prometheus", "/metrics"]
+    }
   }
 }
 resource "aws_apigatewayv2_vpc_link" "java" {

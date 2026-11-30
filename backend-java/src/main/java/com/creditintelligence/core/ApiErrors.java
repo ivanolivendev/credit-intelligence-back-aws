@@ -8,5 +8,6 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice
 class ApiErrors {
     @ExceptionHandler(BureauUnavailableException.class) @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE) void bureauUnavailable() { }
+    @ExceptionHandler(ProposalNotVisibleException.class) @ResponseStatus(HttpStatus.NOT_FOUND) void proposalNotVisible() { }
     @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class}) @ResponseStatus(HttpStatus.CONFLICT) void conflict() { }
 }

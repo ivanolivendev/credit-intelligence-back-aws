@@ -1,6 +1,7 @@
 package com.creditintelligence.core;
 
 import java.util.UUID;
+import java.util.Optional;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
@@ -55,5 +56,25 @@ class PersistentProposalService {
         proposal.archivedAt = java.time.Instant.now();
         proposal.archivedBy = admin;
         proposal.archiveReason = reason;
+    }
+
+    @Transactional(readOnly = true)
+    Optional<BureauResult> bureauResult(UUID id, String owner) {
+        ProposalEntity proposal = visibleProposal(id, owner);
+        if (proposal.bureauStatus == null || proposal.bureauReference == null) return Optional.empty();
+        return Optional.of(new BureauResult(proposal.bureauStatus, proposal.bureauReference));
+    }
+
+    @Transactional
+    void recordBureauResult(UUID id, String owner, BureauResult result) {
+        ProposalEntity proposal = visibleProposal(id, owner);
+        proposal.bureauStatus = result.status();
+        proposal.bureauReference = result.reference();
+    }
+
+    private ProposalEntity visibleProposal(UUID id, String owner) {
+        return proposals.findById(id)
+                .filter(proposal -> proposal.ownerId.equals(owner))
+                .orElseThrow(ProposalNotVisibleException::new);
     }
 }

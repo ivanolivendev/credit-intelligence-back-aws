@@ -64,15 +64,14 @@ class AiAnalysisOutboxTest {
     void result_consumer_stores_explanation_without_changing_human_decision_or_proposal_status() throws Exception {
         ProposalRepository proposals = mock(ProposalRepository.class);
         ProcessedResultRepository processed = mock(ProcessedResultRepository.class);
-        SqsClient sqs = mock(SqsClient.class);
         ProposalEntity proposal = completedProposal();
         proposal.decision = null;
         proposal.dossier = "{\"capacity\":\"2000.00\",\"explanationStatus\":\"PENDING\"}";
         when(proposals.findById(proposal.id)).thenReturn(Optional.of(proposal));
         when(processed.existsById("explain-op-1")).thenReturn(false);
-        ResultConsumer consumer = new ResultConsumer(proposals, processed, sqs, json);
+        ResultMessageProcessor processor = new ResultMessageProcessor(proposals, processed, json);
 
-        consumer.apply("""
+        processor.apply("""
                 {"schemaVersion":"1","messageId":"result-1","proposalId":"%s","operationId":"explain-op-1","correlationId":"corr-1","type":"AI_ANALYSIS_RESULT","payload":{"status":"SUCCESS","explanation":"Capacity is positive."}}
                 """.formatted(proposal.id));
 
@@ -92,9 +91,9 @@ class AiAnalysisOutboxTest {
         proposal.dossier = "{\"capacity\":\"2000.00\",\"explanationStatus\":\"PENDING\"}";
         when(proposals.findById(proposal.id)).thenReturn(Optional.of(proposal));
         when(processed.existsById("explain-op-failure")).thenReturn(false);
-        ResultConsumer consumer = new ResultConsumer(proposals, processed, mock(SqsClient.class), json);
+        ResultMessageProcessor processor = new ResultMessageProcessor(proposals, processed, json);
 
-        consumer.apply("""
+        processor.apply("""
                 {"schemaVersion":"1","messageId":"result-2","proposalId":"%s","operationId":"explain-op-failure","correlationId":"corr-2","type":"AI_ANALYSIS_RESULT","payload":{"status":"FAILURE","errorCode":"EXPLANATION_UNAVAILABLE"}}
                 """.formatted(proposal.id));
 

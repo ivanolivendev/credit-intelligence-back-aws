@@ -11,15 +11,37 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 class ProposalControllerRestTest {
     private final PersistentProposalService proposals = mock(PersistentProposalService.class);
-    private final CreditBureauPort bureau = proposalId -> {
-        if (proposalId.startsWith("unavailable-")) throw new BureauUnavailableException();
-        return new BureauResult("AVAILABLE", "consult-center-4042");
-    };
+    private static final String PROPOSAL_ID = "00000000-0000-0000-0000-000000000001";
+    private final CreditBureauPort bureau = mock(CreditBureauPort.class);
     private final MockMvc api = MockMvcBuilders.standaloneSetup(new ProposalController(proposals, bureau)).setControllerAdvice(new ApiErrors()).addFilters(new CorrelationIdFilter()).build();
-    @Test void accepts_sandbox_bureau_request() throws Exception { api.perform(post("/proposals/proposal-1/bureau")).andExpect(status().isAccepted()); }
-    @Test void maps_bureau_unavailability_to_503() throws Exception { api.perform(post("/proposals/unavailable-1/bureau")).andExpect(status().isServiceUnavailable()); }
+
+    ProposalControllerRestTest() {
+        when(bureau.consult(anyString())).thenAnswer(invocation -> {
+            if (invocation.getArgument(0).equals("00000000-0000-0000-0000-000000000002")) throw new BureauUnavailableException();
+            return new BureauResult("AVAILABLE", "consult-center-4042");
+        });
+    }
+
+    @Test void accepts_sandbox_bureau_request_and_persists_reference() throws Exception {
+        api.perform(post("/proposals/" + PROPOSAL_ID + "/bureau").header("X-Analyst", "analyst-1"))
+                .andExpect(status().isAccepted());
+        verify(proposals).recordBureauResult(java.util.UUID.fromString(PROPOSAL_ID), "analyst-1", new BureauResult("AVAILABLE", "consult-center-4042"));
+    }
+    @Test void maps_bureau_unavailability_to_503() throws Exception {
+        api.perform(post("/proposals/00000000-0000-0000-0000-000000000002/bureau").header("X-Analyst", "analyst-1"))
+                .andExpect(status().isServiceUnavailable());
+    }
+    @Test void hides_proposals_owned_by_another_analyst_before_bureau_call() throws Exception {
+        java.util.UUID id = java.util.UUID.fromString(PROPOSAL_ID);
+        when(proposals.bureauResult(id, "analyst-2")).thenThrow(new ProposalNotVisibleException());
+
+        api.perform(post("/proposals/" + PROPOSAL_ID + "/bureau").header("X-Analyst", "analyst-2"))
+                .andExpect(status().isNotFound());
+
+        org.mockito.Mockito.verifyNoInteractions(bureau);
+    }
     @Test void exposes_analysis_without_automatic_decision() throws Exception { when(proposals.analyze(any(), anyString(), any())).thenReturn(new FinancialAnalysis(new java.math.BigDecimal("3000.00"), new java.math.BigDecimal("2000.00"), new java.math.BigDecimal("0.3600"), null)); api.perform(post("/proposals/00000000-0000-0000-0000-000000000001/analyze").header("X-Analyst", "a").contentType("application/json").content("{\"monthlyIncome\":5000,\"monthlyExpenses\":1200,\"monthlyObligations\":800,\"requestedInstallment\":1000}")).andExpect(status().isOk()).andExpect(jsonPath("$.decision").value(org.hamcrest.Matchers.nullValue())); }
     @Test void delegates_human_decision() throws Exception { api.perform(post("/proposals/00000000-0000-0000-0000-000000000001/decision").header("X-Analyst", "a").contentType("application/json").content("{\"decision\":\"APPROVED\"}")).andExpect(status().isOk()); verify(proposals).decide(any(), eq("a"), eq("APPROVED")); }
     @Test void delegates_administrative_archive_with_reason() throws Exception { api.perform(post("/proposals/00000000-0000-0000-0000-000000000001/archive").header("X-Analyst", "admin-a").contentType("application/json").content("{\"reason\":\"synthetic duplicate\"}")).andExpect(status().isOk()); verify(proposals).archive(any(), eq("admin-a"), eq("synthetic duplicate")); }
-    @Test void preserves_safe_correlation_id() throws Exception { api.perform(post("/proposals/proposal-1/bureau").header("X-Correlation-Id", "synthetic-operation-1")).andExpect(status().isAccepted()).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("X-Correlation-Id", "synthetic-operation-1")); }
+    @Test void preserves_safe_correlation_id() throws Exception { api.perform(post("/proposals/" + PROPOSAL_ID + "/bureau").header("X-Analyst", "analyst-1").header("X-Correlation-Id", "synthetic-operation-1")).andExpect(status().isAccepted()).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("X-Correlation-Id", "synthetic-operation-1")); }
 }

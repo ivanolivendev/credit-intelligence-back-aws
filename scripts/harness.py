@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -19,8 +20,8 @@ EXPECTED_AWS_ACCOUNT_ID = "526808519005"
 EXPECTED_AWS_REGION = "us-east-2"
 
 
-def run(command: list[str], cwd: Path = ROOT) -> None:
-    result = subprocess.run(command, cwd=cwd, check=False)
+def run(command: list[str], cwd: Path = ROOT, env: dict[str, str] | None = None) -> None:
+    result = subprocess.run(command, cwd=cwd, env=env, check=False)
     if result.returncode:
         raise SystemExit(result.returncode)
 
@@ -138,6 +139,10 @@ def smoke_aws() -> None:
     if auth_status != 401:
         raise SystemExit(f"Unauthenticated /proposals returned HTTP {auth_status}, expected 401.")
 
+    metrics_status, _ = http_status(f"{base_url}/actuator/prometheus")
+    if metrics_status != 404:
+        raise SystemExit(f"Public /actuator/prometheus returned HTTP {metrics_status}, expected 404.")
+
     print(
         json.dumps(
             {
@@ -146,6 +151,7 @@ def smoke_aws() -> None:
                 "ecs_services": {service["serviceName"]: "stable" for service in services},
                 "api_health": "UP",
                 "unauthenticated_proposals": 401,
+                "public_metrics": 404,
             },
             sort_keys=True,
         )
@@ -160,6 +166,15 @@ def terraform() -> str:
     if bundled.exists():
         return str(bundled)
     raise SystemExit("terraform is not installed; see docs/HARNESS.md")
+
+
+def tracked_terraform_sources(module: Path, tracked_paths: list[str]) -> list[str]:
+    prefix = module.relative_to(ROOT).as_posix()
+    return sorted(
+        Path(path).name
+        for path in tracked_paths
+        if Path(path).parent.as_posix() == prefix and Path(path).suffix == ".tf"
+    )
 
 
 def test_python() -> str:
@@ -236,10 +251,17 @@ def e2e() -> None:
 def infra_plan() -> None:
     """Validate both Terraform modules without creating or querying cloud resources."""
     binary = terraform()
+    tracked_paths = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True
+    ).stdout.decode().split("\0")
+    data_root = Path(tempfile.gettempdir()) / "credit-intelligence-terraform-validation"
     for module in (ROOT / "infra", ROOT / "infra" / "state"):
-        run([binary, f"-chdir={module}", "fmt", "-check"])
-        run([binary, f"-chdir={module}", "init", "-backend=false", "-input=false"])
-        run([binary, f"-chdir={module}", "validate"])
+        sources = tracked_terraform_sources(module, tracked_paths)
+        run([binary, f"-chdir={module}", "fmt", "-check", *sources])
+        environment = os.environ.copy()
+        environment["TF_DATA_DIR"] = str(data_root / module.relative_to(ROOT).as_posix().replace("/", "-"))
+        run([binary, f"-chdir={module}", "init", "-backend=false", "-input=false"], env=environment)
+        run([binary, f"-chdir={module}", "validate"], env=environment)
     print("infra-plan: offline validation passed; authenticated plan remains a separate AWS-authorized operation")
 
 

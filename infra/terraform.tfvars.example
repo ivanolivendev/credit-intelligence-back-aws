@@ -13,6 +13,7 @@ monthly_budget_limit_usd     = 30
 # Set both immutable ECR image digests and deploy_services=true only after an approved plan.
 # java_image      = "<account>.dkr.ecr.us-east-2.amazonaws.com/credit-intelligence-java@sha256:<digest>"
 # python_image    = "<account>.dkr.ecr.us-east-2.amazonaws.com/credit-intelligence-python@sha256:<digest>"
+# consult_center_api_token_secret_arn = "arn:aws:secretsmanager:us-east-2:<account-id>:secret:credit-intelligence/consult-center-token-<suffix>"
 # deploy_services = true
 # The alert destination is an operational choice; keep it only in ignored terraform.tfvars.
 # budget_alert_email = "owner@example.invalid"

@@ -12,17 +12,25 @@ class CognitoAudienceValidationTest {
     @Test
     void accepts_access_token_with_matching_client_id_and_missing_audience() {
         Jwt token = new Jwt("token", Instant.now(), Instant.now().plusSeconds(60),
-                Map.of("alg", "none"), Map.of("client_id", "api-client"));
+                Map.of("alg", "none"), Map.of("client_id", "api-client", "token_use", "access"));
 
-        assertThat(ApiSecurityConfiguration.hasAcceptedAudience(token, "api-client")).isTrue();
+        assertThat(ApiSecurityConfiguration.hasAcceptedAccessToken(token, "api-client")).isTrue();
     }
 
     @Test
     void accepts_matching_audience_claim() {
         Jwt token = new Jwt("token", Instant.now(), Instant.now().plusSeconds(60),
-                Map.of("alg", "none"), Map.of("aud", List.of("api-client")));
+                Map.of("alg", "none"), Map.of("aud", List.of("resource-api"), "client_id", "api-client", "token_use", "access"));
 
-        assertThat(ApiSecurityConfiguration.hasAcceptedAudience(token, "api-client")).isTrue();
+        assertThat(ApiSecurityConfiguration.hasAcceptedAccessToken(token, "resource-api")).isTrue();
+    }
+
+    @Test
+    void rejects_id_token_with_matching_audience() {
+        Jwt token = new Jwt("token", Instant.now(), Instant.now().plusSeconds(60),
+                Map.of("alg", "none"), Map.of("aud", List.of("api-client"), "token_use", "id"));
+
+        assertThat(ApiSecurityConfiguration.hasAcceptedAccessToken(token, "api-client")).isFalse();
     }
 
     @Test
@@ -30,6 +38,6 @@ class CognitoAudienceValidationTest {
         Jwt token = new Jwt("token", Instant.now(), Instant.now().plusSeconds(60),
                 Map.of("alg", "none"), Map.of("client_id", "another-client"));
 
-        assertThat(ApiSecurityConfiguration.hasAcceptedAudience(token, "api-client")).isFalse();
+        assertThat(ApiSecurityConfiguration.hasAcceptedAccessToken(token, "api-client")).isFalse();
     }
 }

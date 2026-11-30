@@ -13,6 +13,16 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 class ConsultCenterCreditBureauTest {
+    @Test
+    void rejects_consultation_when_api_token_is_missing() {
+        org.springframework.web.client.RestClient client = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.class);
+        ConsultCenterCreditBureau bureau = new ConsultCenterCreditBureau(client, "", "11144477735");
+
+        assertThatThrownBy(() -> bureau.consult("synthetic-proposal"))
+                .isInstanceOf(BureauUnavailableException.class);
+        org.mockito.Mockito.verifyNoInteractions(client);
+    }
+
     private static final String ENDPOINT = "https://api.consultcenter.com.br/v3/consultas/credit-bureau?cpf=11144477735";
     private static final String RESPONSE = """
             {"consulta":{"produto":"credit_bureau","produto_id":4042},"dados":{},"avisos":[]}

@@ -15,6 +15,8 @@ class ProposalEntity {
     @Column(name = "document_key", nullable = false) String documentKey;
     @Column(nullable = false) String status;
     @JdbcTypeCode(SqlTypes.JSON) @Column(columnDefinition = "jsonb") String dossier;
+    @Column(name = "bureau_status") String bureauStatus;
+    @Column(name = "bureau_reference") String bureauReference;
     String decision;
     @Column(name = "decision_by") String decisionBy;
     @Column(name = "archived_at") java.time.Instant archivedAt;

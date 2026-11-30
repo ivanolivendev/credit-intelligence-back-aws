@@ -34,7 +34,15 @@ public class ProposalController {
     }
     @PostMapping("/{proposalId}/bureau")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    BureauResult bureau(@PathVariable String proposalId) { return bureau.consult(proposalId); }
+    BureauResult bureau(@PathVariable String proposalId, Principal principal, @RequestHeader(value = "X-Analyst", required = false) String analystHeader) {
+        java.util.UUID id = java.util.UUID.fromString(proposalId);
+        String owner = analyst(principal, analystHeader);
+        return proposals.bureauResult(id, owner).orElseGet(() -> {
+            BureauResult result = bureau.consult(proposalId);
+            proposals.recordBureauResult(id, owner, result);
+            return result;
+        });
+    }
     @PostMapping("/{proposalId}/decision")
     @ResponseStatus(HttpStatus.OK)
     void decide(@PathVariable String proposalId, Principal principal, @RequestHeader(value = "X-Analyst", required = false) String analystHeader, @RequestBody Decision request) { proposals.decide(java.util.UUID.fromString(proposalId), analyst(principal, analystHeader), request.decision()); }
