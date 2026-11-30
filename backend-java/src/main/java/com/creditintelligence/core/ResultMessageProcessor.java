@@ -28,9 +28,25 @@ class ResultMessageProcessor {
             String type = result.required("type").asText();
             JsonNode payload = result.required("payload");
             if ("EXTRACTION_RESULT".equals(type)) {
+                ProposalEntity proposal = proposals.findById(UUID.fromString(result.required("proposalId").asText())).orElseThrow();
                 if ("SUCCESS".equals(payload.path("status").asText())) {
-                    ProposalEntity proposal = proposals.findById(UUID.fromString(result.required("proposalId").asText())).orElseThrow();
+                    String[] financialFields = {"monthlyIncome", "monthlyExpenses", "monthlyObligations", "requestedInstallment"};
+                    ObjectNode extracted = json.createObjectNode();
+                    for (String field : financialFields) {
+                        JsonNode value = payload.get(field);
+                        if (value == null || !value.isNumber() || value.decimalValue().signum() < 0) {
+                            throw new IllegalArgumentException("Successful extraction is missing a valid financial field");
+                        }
+                        extracted.set(field, value);
+                    }
+                    proposal.extractedData = json.writeValueAsString(extracted);
                     proposal.status = "COMPLETED";
+                    proposal.extractionStatus = "COMPLETED";
+                    proposal.extractionErrorCode = null;
+                } else {
+                    proposal.extractionStatus = "FAILED";
+                    proposal.extractionErrorCode = payload.path("errorCode").asText("EXTRACTION_FAILED");
+                    proposal.extractedData = null;
                 }
             } else if ("AI_ANALYSIS_RESULT".equals(type)) {
                 ProposalEntity proposal = proposals.findById(UUID.fromString(result.required("proposalId").asText())).orElseThrow();

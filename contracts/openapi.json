@@ -1,15 +1,845 @@
 {
   "openapi": "3.1.0",
-  "info": {"title": "Credit Intelligence API", "version": "v1"},
+  "info": {
+    "title": "Credit Intelligence API",
+    "version": "v1",
+    "description": "REST API for the synthetic Credit Intelligence PoC. Proposal state COMPLETED means PDF extraction completed; financial analysis is requested explicitly and the AI explanation completes asynchronously. Bureau returns availability and a reference only, not a credit report or score."
+  },
+  "servers": [
+    {
+      "url": "https://u0wm6bal2a.execute-api.us-east-2.amazonaws.com",
+      "description": "Current AWS demo endpoint; may change if recreated"
+    }
+  ],
+  "security": [
+    {
+      "cognitoAccessToken": []
+    }
+  ],
   "paths": {
-    "/proposals": {
-      "post": {"summary": "Create a proposal and upload URL", "responses": {"201": {"description": "Created"}, "401": {"description": "Unauthenticated"}}},
-      "get": {"summary": "List visible proposals", "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthenticated"}}}
+    "/actuator/health": {
+      "get": {
+        "summary": "Health check",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Healthy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
     },
-    "/proposals/{proposalId}": {"get": {"summary": "Get a visible proposal", "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}}}},
-    "/proposals/{proposalId}/submit": {"post": {"summary": "Confirm PDF and request extraction", "responses": {"202": {"description": "Accepted"}, "409": {"description": "Already submitted"}}}},
-    "/proposals/{proposalId}/bureau": {"post": {"summary": "Run manual bureau query", "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["cpf"], "properties": {"cpf": {"type": "string", "description": "CPF to query in the sandbox; forwarded to the provider without a local scenario allowlist."}}}}}}, "responses": {"202": {"description": "Accepted"}, "400": {"description": "CPF rejected by provider or missing"}, "503": {"description": "Bureau unavailable"}}}},
-    "/proposals/{proposalId}/decision": {"post": {"summary": "Record human decision", "responses": {"200": {"description": "Decision recorded"}, "409": {"description": "Dossier incomplete"}}}},
-    "/proposals/{proposalId}/archive": {"post": {"summary": "Archive proposal as admin", "responses": {"200": {"description": "Archived"}, "403": {"description": "Forbidden"}}}}
+    "/proposals": {
+      "get": {
+        "summary": "List proposals visible to the caller",
+        "description": "Analysts see their own non-archived proposals. Admins see all non-archived proposals. Results are newest first; maximum page size is 100.",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page of proposal summaries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a legacy proposal from an existing S3 key",
+        "deprecated": true,
+        "description": "Compatibility route for local integration harnesses. Browser clients should use POST /proposals/uploads so the server generates an owner-scoped S3 key and signed upload URL.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LegacyCreateProposal"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Proposal created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalCreated"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          }
+        }
+      }
+    },
+    "/proposals/uploads": {
+      "post": {
+        "summary": "Create a proposal and obtain a temporary S3 upload URL",
+        "description": "Send the returned uploadUrl a direct HTTP PUT with Content-Type: application/pdf and the PDF bytes. URL expires in 300 seconds. Maximum accepted document size is 10 MiB, validated when submitting. Then call POST /proposals/{proposalId}/submit. Browser origins must be in the configured API and S3 CORS allowlist.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadProposalRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Proposal and temporary upload URL created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadProposalResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/proposals/{proposalId}": {
+      "get": {
+        "summary": "Read a proposal and its current processing results",
+        "description": "Returns the persisted extraction, bureau, financial dossier, asynchronous explanation, and human decision state. Analysis status is independent from proposal/extraction status.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProposalId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proposal details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/proposals/{proposalId}/submit": {
+      "post": {
+        "summary": "Validate uploaded PDF and enqueue extraction",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProposalId"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Extraction queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmitResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/proposals/{proposalId}/bureau": {
+      "post": {
+        "summary": "Run a manual Consult Center sandbox query",
+        "description": "Forwards the caller-supplied CPF without a local scenario allowlist. Persists only status/reference. Result does not contain a full credit report, restrictions, or score.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProposalId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BureauRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Sandbox returned an available consultation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BureauResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/proposals/{proposalId}/analyze": {
+      "post": {
+        "summary": "Calculate financial capacity and request an AI explanation",
+        "description": "Explicit analyst action; requires extraction status COMPLETED. Java returns deterministic values immediately and queues an asynchronous Bedrock explanation. Does not make an automatic credit decision.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProposalId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinancialInputs"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Calculation returned; explanationStatus starts as PENDING",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/proposals/{proposalId}/decision": {
+      "post": {
+        "summary": "Record an explicit human decision",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProposalId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decision saved"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "description": "Human action after extraction completed and deterministic financial analysis was submitted. The Bedrock explanation may still be pending or unavailable; it is complementary and does not decide approval."
+      }
+    },
+    "/proposals/{proposalId}/archive": {
+      "post": {
+        "summary": "Archive a proposal (admin only)",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProposalId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Proposal archived logically"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "cognitoAccessToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Cognito access token (token_use=access), not ID token."
+      }
+    },
+    "parameters": {
+      "ProposalId": {
+        "name": "proposalId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Invalid request",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Missing or invalid access token"
+      },
+      "Forbidden": {
+        "description": "Caller lacks the required Cognito role"
+      },
+      "NotFound": {
+        "description": "Proposal not found or not visible to this caller"
+      },
+      "Conflict": {
+        "description": "Operation is not valid for the current state or PDF upload is missing"
+      },
+      "Unavailable": {
+        "description": "S3 or Consult Center sandbox is unavailable",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "const": "UP"
+          }
+        }
+      },
+      "LegacyCreateProposal": {
+        "type": "object",
+        "required": [
+          "documentKey"
+        ],
+        "properties": {
+          "documentKey": {
+            "type": "string",
+            "pattern": "^proposals/"
+          }
+        }
+      },
+      "ProposalCreated": {
+        "type": "object",
+        "required": [
+          "proposalId",
+          "status"
+        ],
+        "properties": {
+          "proposalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "const": "DRAFT"
+          }
+        }
+      },
+      "UploadProposalRequest": {
+        "type": "object",
+        "required": [
+          "fileName",
+          "contentType"
+        ],
+        "properties": {
+          "fileName": {
+            "type": "string",
+            "maxLength": 255,
+            "pattern": ".*\\.pdf$"
+          },
+          "contentType": {
+            "const": "application/pdf"
+          }
+        }
+      },
+      "UploadProposalResponse": {
+        "type": "object",
+        "required": [
+          "proposalId",
+          "status",
+          "documentKey",
+          "uploadUrl",
+          "expiresInSeconds"
+        ],
+        "properties": {
+          "proposalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "const": "DRAFT"
+          },
+          "documentKey": {
+            "type": "string"
+          },
+          "uploadUrl": {
+            "type": "string",
+            "format": "uri"
+          },
+          "expiresInSeconds": {
+            "type": "integer",
+            "const": 300
+          }
+        }
+      },
+      "ProposalSummary": {
+        "type": "object",
+        "required": [
+          "proposalId",
+          "status",
+          "extractionStatus",
+          "analysisStatus"
+        ],
+        "properties": {
+          "proposalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "PENDING",
+              "COMPLETED"
+            ]
+          },
+          "extractionStatus": {
+            "$ref": "#/components/schemas/ExtractionStatus"
+          },
+          "extractionErrorCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "analysisStatus": {
+            "enum": [
+              "NOT_STARTED",
+              "PENDING",
+              "COMPLETED",
+              "FAILED"
+            ]
+          },
+          "createdAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "bureau": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BureauResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "APPROVED",
+              "REJECTED",
+              null
+            ]
+          },
+          "archivedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "ProposalDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProposalSummary"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "dossier": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "disposableIncome": {
+                    "type": "string"
+                  },
+                  "capacity": {
+                    "type": "string"
+                  },
+                  "debtToIncomeRatio": {
+                    "type": "string"
+                  },
+                  "explanationStatus": {
+                    "enum": [
+                      "PENDING",
+                      "AVAILABLE",
+                      "UNAVAILABLE"
+                    ]
+                  },
+                  "explanation": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": true
+              },
+              "extractedData": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FinancialInputs"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Normalized fields extracted from the synthetic PDF. Review/edit in the UI before explicit financial analysis."
+              }
+            }
+          }
+        ]
+      },
+      "ProposalPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "size",
+          "totalElements",
+          "totalPages"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProposalSummary"
+            }
+          },
+          "page": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "totalElements": {
+            "type": "integer"
+          },
+          "totalPages": {
+            "type": "integer"
+          }
+        }
+      },
+      "ExtractionStatus": {
+        "enum": [
+          "NOT_STARTED",
+          "PENDING",
+          "COMPLETED",
+          "FAILED"
+        ]
+      },
+      "SubmitResponse": {
+        "type": "object",
+        "required": [
+          "proposalId",
+          "status",
+          "extractionStatus"
+        ],
+        "properties": {
+          "proposalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "const": "PENDING"
+          },
+          "extractionStatus": {
+            "const": "PENDING"
+          }
+        }
+      },
+      "BureauRequest": {
+        "type": "object",
+        "required": [
+          "cpf"
+        ],
+        "properties": {
+          "cpf": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "BureauResult": {
+        "type": "object",
+        "required": [
+          "status",
+          "reference"
+        ],
+        "properties": {
+          "status": {
+            "const": "AVAILABLE"
+          },
+          "reference": {
+            "type": "string"
+          }
+        }
+      },
+      "FinancialInputs": {
+        "type": "object",
+        "required": [
+          "monthlyIncome",
+          "monthlyExpenses",
+          "monthlyObligations",
+          "requestedInstallment"
+        ],
+        "properties": {
+          "monthlyIncome": {
+            "type": "number",
+            "minimum": 0
+          },
+          "monthlyExpenses": {
+            "type": "number",
+            "minimum": 0
+          },
+          "monthlyObligations": {
+            "type": "number",
+            "minimum": 0
+          },
+          "requestedInstallment": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      },
+      "AnalysisResponse": {
+        "type": "object",
+        "required": [
+          "capacity",
+          "debtToIncomeRatio",
+          "decision",
+          "explanationStatus"
+        ],
+        "properties": {
+          "capacity": {
+            "type": "number"
+          },
+          "debtToIncomeRatio": {
+            "type": "number"
+          },
+          "decision": {
+            "type": "null"
+          },
+          "explanationStatus": {
+            "const": "PENDING"
+          }
+        }
+      },
+      "DecisionRequest": {
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "properties": {
+          "decision": {
+            "enum": [
+              "APPROVED",
+              "REJECTED"
+            ]
+          }
+        }
+      },
+      "ArchiveRequest": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        }
+      }
+    }
   }
 }

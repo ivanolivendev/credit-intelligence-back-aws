@@ -35,6 +35,33 @@ variable "enable_api_edge" {
   default     = false
   description = "Enables the internal ALB, VPC Link and API Gateway only for a reviewed application deployment."
 }
+variable "frontend_allowed_origins" {
+  type        = list(string)
+  default     = ["http://localhost:3000", "http://localhost:4200"]
+  description = "Exact browser origins allowed to call the API and upload PDFs directly to S3. Add the deployed frontend origin before enabling it."
+  validation {
+    condition     = length(var.frontend_allowed_origins) > 0 && alltrue([for origin in var.frontend_allowed_origins : can(regex("^https://[^/]+$", origin)) || can(regex("^http://localhost(:[0-9]+)?$", origin))])
+    error_message = "Each origin must use HTTPS, except localhost development origins, and must not contain a path or wildcard."
+  }
+}
+variable "cognito_callback_urls" {
+  type        = list(string)
+  default     = ["http://localhost:4200/auth/callback", "http://localhost:3000/auth/callback"]
+  description = "Exact OAuth callback URLs for the SPA Authorization Code with PKCE flow."
+  validation {
+    condition     = length(var.cognito_callback_urls) > 0 && alltrue([for url in var.cognito_callback_urls : can(regex("^https://", url)) || can(regex("^http://localhost(:[0-9]+)?(/|$)", url))])
+    error_message = "At least one absolute HTTP(S) callback URL is required. Use HTTPS outside local development."
+  }
+}
+variable "cognito_logout_urls" {
+  type        = list(string)
+  default     = ["http://localhost:4200/", "http://localhost:3000/"]
+  description = "Exact OAuth logout URLs for the SPA."
+  validation {
+    condition     = length(var.cognito_logout_urls) > 0 && alltrue([for url in var.cognito_logout_urls : can(regex("^https://", url)) || can(regex("^http://localhost(:[0-9]+)?(/|$)", url))])
+    error_message = "At least one absolute HTTP(S) logout URL is required. Use HTTPS outside local development."
+  }
+}
 variable "enable_private_aws_endpoints" {
   type        = bool
   default     = false

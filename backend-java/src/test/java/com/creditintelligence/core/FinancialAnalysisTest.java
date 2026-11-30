@@ -1,6 +1,7 @@
 package com.creditintelligence.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
 
@@ -14,5 +15,19 @@ class FinancialAnalysisTest {
     @Test void keeps_debt_to_income_defined_when_income_is_zero() {
         FinancialAnalysis analysis = FinancialAnalysis.calculate(new FinancialInputs(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO));
         assertEquals(new BigDecimal("0.0000"), analysis.debtToIncomeRatio());
+    }
+
+    @Test void rejects_missing_and_negative_financial_inputs() {
+        assertThrows(IllegalArgumentException.class, () -> FinancialAnalysis.calculate(null));
+        assertThrows(IllegalArgumentException.class, () -> FinancialAnalysis.calculate(new FinancialInputs(null, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO)));
+        assertThrows(IllegalArgumentException.class, () -> FinancialAnalysis.calculate(new FinancialInputs(BigDecimal.ZERO, null, BigDecimal.ZERO, BigDecimal.ZERO)));
+        assertThrows(IllegalArgumentException.class, () -> FinancialAnalysis.calculate(new FinancialInputs(BigDecimal.ZERO, BigDecimal.ZERO, null, BigDecimal.ZERO)));
+        assertThrows(IllegalArgumentException.class, () -> FinancialAnalysis.calculate(new FinancialInputs(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null)));
+
+        BigDecimal negative = new BigDecimal("-1");
+        assertThrows(IllegalArgumentException.class, () -> FinancialAnalysis.calculate(new FinancialInputs(negative, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO)));
+        assertThrows(IllegalArgumentException.class, () -> FinancialAnalysis.calculate(new FinancialInputs(BigDecimal.ZERO, negative, BigDecimal.ZERO, BigDecimal.ZERO)));
+        assertThrows(IllegalArgumentException.class, () -> FinancialAnalysis.calculate(new FinancialInputs(BigDecimal.ZERO, BigDecimal.ZERO, negative, BigDecimal.ZERO)));
+        assertThrows(IllegalArgumentException.class, () -> FinancialAnalysis.calculate(new FinancialInputs(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, negative)));
     }
 }
