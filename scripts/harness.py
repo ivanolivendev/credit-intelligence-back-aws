@@ -218,7 +218,7 @@ def full_integration() -> None:
                 time.sleep(1)
         else:
             raise SystemExit("LocalStack did not become ready")
-        run(["docker", "build", "-q", "-t", "credit-intelligence/java:journey", "-f", "backend-java/Dockerfile", "backend-java"])
+        run(["docker", "build", "--target", "e2e", "-q", "-t", "credit-intelligence/java:journey", "-f", "backend-java/Dockerfile", "backend-java"])
         name = "credit-intelligence-java-journey"
         subprocess.run(["docker", "rm", "-f", name], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         network = f"{ROOT.name}_default"
