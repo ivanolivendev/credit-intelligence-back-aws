@@ -7,7 +7,7 @@ As rotas exatas e campos são sugestões para implementar os comportamentos apro
 - POST /proposals/{id}/submit: confirma arquivo no S3 e registra Outbox; retorna 202 com id, status PENDING e Location de consulta. Submissão repetida não cria novos trabalhos inadvertidamente.
 - GET /proposals: lista propostas próprias; admin lista geral.
 - GET /proposals/{id}: dados, status PENDING/COMPLETED, dossiê quando disponível, decisão nullable, indicação de falha quando aplicável.
-- POST /proposals/{id}/bureau: consulta manual sandbox e persiste; análise automática quando os dados obrigatórios estiverem disponíveis.
+- POST /proposals/{id}/bureau: recebe `{"cpf":"..."}`, encaminha o CPF fornecido ao sandbox sem allowlist local e persiste apenas status/referência; a análise automática roda quando os dados obrigatórios estiverem disponíveis.
 - POST /proposals/{id}/decision: APPROVED ou REJECTED, analista proprietário, dossiê disponível.
 - POST /proposals/{id}/archive: admin com justificativa, não apaga.
 - JWT obrigatório; Swagger UI restrito; login via Cognito, não criar autenticação própria.

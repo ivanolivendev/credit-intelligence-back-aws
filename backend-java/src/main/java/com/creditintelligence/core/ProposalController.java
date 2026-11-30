@@ -34,14 +34,13 @@ public class ProposalController {
     }
     @PostMapping("/{proposalId}/bureau")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    BureauResult bureau(@PathVariable String proposalId, Principal principal, @RequestHeader(value = "X-Analyst", required = false) String analystHeader) {
+    BureauResult bureau(@PathVariable String proposalId, Principal principal, @RequestHeader(value = "X-Analyst", required = false) String analystHeader, @RequestBody BureauConsultation request) {
         java.util.UUID id = java.util.UUID.fromString(proposalId);
         String owner = analyst(principal, analystHeader);
-        return proposals.bureauResult(id, owner).orElseGet(() -> {
-            BureauResult result = bureau.consult(proposalId);
-            proposals.recordBureauResult(id, owner, result);
-            return result;
-        });
+        proposals.ensureVisible(id, owner);
+        BureauResult result = bureau.consult(request.cpf());
+        proposals.recordBureauResult(id, owner, result);
+        return result;
     }
     @PostMapping("/{proposalId}/decision")
     @ResponseStatus(HttpStatus.OK)
@@ -55,6 +54,7 @@ public class ProposalController {
         throw new IllegalArgumentException("Authenticated analyst is required");
     }
     record CreateProposal(String documentKey) { }
+    record BureauConsultation(String cpf) { }
     record Decision(String decision) { }
     record Archive(String reason) { }
 }

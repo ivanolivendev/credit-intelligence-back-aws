@@ -15,16 +15,16 @@ class PersistentProposalServiceBureauTest {
     private final PersistentProposalService service = new PersistentProposalService(proposals, mock(OutboxRepository.class), new ObjectMapper());
 
     @Test
-    void rejects_bureau_result_access_by_another_owner() {
+    void rejects_bureau_query_by_another_owner_before_external_call() {
         UUID id = UUID.randomUUID();
         when(proposals.findById(id)).thenReturn(Optional.of(new ProposalEntity("owner-1", "synthetic.pdf")));
 
-        assertThatThrownBy(() -> service.bureauResult(id, "owner-2"))
+        assertThatThrownBy(() -> service.ensureVisible(id, "owner-2"))
                 .isInstanceOf(ProposalNotVisibleException.class);
     }
 
     @Test
-    void persists_and_reuses_the_existing_bureau_reference() {
+    void persists_the_latest_bureau_result_without_storing_the_cpf() {
         UUID id = UUID.randomUUID();
         ProposalEntity proposal = new ProposalEntity("owner-1", "synthetic.pdf");
         when(proposals.findById(id)).thenReturn(Optional.of(proposal));
@@ -32,6 +32,7 @@ class PersistentProposalServiceBureauTest {
 
         service.recordBureauResult(id, "owner-1", result);
 
-        assertThat(service.bureauResult(id, "owner-1")).contains(result);
+        assertThat(proposal.bureauStatus).isEqualTo(result.status());
+        assertThat(proposal.bureauReference).isEqualTo(result.reference());
     }
 }
