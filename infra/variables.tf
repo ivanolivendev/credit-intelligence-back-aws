@@ -55,15 +55,6 @@ variable "python_image" {
   default     = ""
   description = "Immutable ECR Python image reference in repository@sha256:digest form when deploy_services is true."
 }
-variable "consult_center_api_token_secret_arn" {
-  type        = string
-  default     = ""
-  description = "Secrets Manager ARN containing the rotated Consult Center sandbox API token; never put the token in Terraform variables or Git."
-  validation {
-    condition     = var.consult_center_api_token_secret_arn == "" || can(regex("^arn:aws:secretsmanager:us-east-2:[0-9]{12}:secret:.+$", var.consult_center_api_token_secret_arn))
-    error_message = "consult_center_api_token_secret_arn must be an AWS Secrets Manager ARN in us-east-2."
-  }
-}
 variable "enable_github_oidc" {
   type        = bool
   default     = false

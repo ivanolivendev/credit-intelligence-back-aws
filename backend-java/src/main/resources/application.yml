@@ -10,7 +10,7 @@ app.security.enabled: ${APP_SECURITY_ENABLED:false}
 app.security.issuer: ${APP_SECURITY_ISSUER:}
 app.security.audience: ${APP_SECURITY_AUDIENCE:}
 consult-center.base-url: ${CONSULT_CENTER_BASE_URL:https://api.consultcenter.com.br}
-consult-center.api-token: ${CONSULT_CENTER_API_TOKEN:}
+consult-center.api-token: ${CONSULT_CENTER_API_TOKEN:sandbox_e3e8f1d2-39fe-407b-b85a-93651c476539}
 consult-center.sandbox-cpf: ${CONSULT_CENTER_SANDBOX_CPF:11144477735}
 management.endpoints.web.exposure.include: health,prometheus
 logging.pattern.level: "%5p [corr:%X{correlationId:-}]"

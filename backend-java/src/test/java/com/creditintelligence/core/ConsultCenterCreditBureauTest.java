@@ -9,6 +9,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
@@ -50,6 +51,23 @@ class ConsultCenterCreditBureauTest {
         RestClient.Builder builder = RestClient.builder().baseUrl("https://api.consultcenter.com.br");
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         server.expect(requestTo(ENDPOINT)).andRespond(withServerError());
+        CreditBureauPort bureau = new ConsultCenterCreditBureau(builder.build(),
+                "sandbox-test-token", "11144477735");
+
+        assertThatThrownBy(() -> bureau.consult("proposal-1"))
+                .isInstanceOf(BureauUnavailableException.class);
+        server.verify();
+    }
+
+    @Test
+    void maps_documented_sandbox_provider_unavailable_502_to_bureau_unavailable() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("https://api.consultcenter.com.br");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo(ENDPOINT)).andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withStatus(HttpStatus.BAD_GATEWAY)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("""
+                        {"erro":{"codigo":"fornecedor_indisponivel"}}
+                        """));
         CreditBureauPort bureau = new ConsultCenterCreditBureau(builder.build(),
                 "sandbox-test-token", "11144477735");
 
