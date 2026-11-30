@@ -31,6 +31,8 @@ jobs:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-east-2
           role-session-name: credit-intelligence-${{ github.run_id }}
+      - name: Authenticate to Amazon ECR Public
+        run: aws ecr-public get-login-password --region us-east-1 | docker login --username AWS --password-stdin public.ecr.aws
       - uses: aws-actions/amazon-ecr-login@v2
         id: ecr
       - name: Build and publish immutable images

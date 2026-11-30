@@ -622,6 +622,13 @@ data "aws_iam_policy_document" "github_deploy" {
   }
   statement {
     actions = [
+      "ecr-public:GetAuthorizationToken",
+      "sts:GetServiceBearerToken",
+    ]
+    resources = ["*"]
+  }
+  statement {
+    actions = [
       "ecr:BatchCheckLayerAvailability",
       "ecr:DescribeImages",
       "ecr:CompleteLayerUpload",
