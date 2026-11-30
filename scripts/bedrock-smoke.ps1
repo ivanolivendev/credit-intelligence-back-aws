@@ -19,15 +19,45 @@ $passwordPointer = [IntPtr]::Zero
 $accessToken = $null
 $authBody = $null
 $createdObjectKey = $null
+$extractKeyPath = $null
+$expressionValuesPath = $null
 
 function Invoke-AwsJson {
     param([Parameter(Mandatory = $true)][string[]]$Arguments)
 
-    $raw = & aws @Arguments 2>$null
-    if ($LASTEXITCODE -ne 0) {
-        throw 'AWS CLI request failed.'
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        # Windows PowerShell 5.1 promotes native stderr to a terminating
+        # RemoteException when ErrorActionPreference is Stop, even on exit 0.
+        $ErrorActionPreference = 'Continue'
+        $captured = @(& aws @Arguments 2>&1)
+        $exitCode = $LASTEXITCODE
+        $stderrLines = @($captured | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+        $raw = @($captured | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] })
+        if ($exitCode -ne 0) {
+            $stderr = ($stderrLines | ForEach-Object { $_.Exception.Message }) -join [Environment]::NewLine
+            $match = [regex]::Match($stderr, 'An error occurred \(([^)]+)\) when calling ([^:]+)')
+            if ($match.Success) {
+                throw "AWS CLI request failed ($($match.Groups[1].Value)) during $($match.Groups[2].Value)."
+            }
+            $safeStderr = ($stderr -split '[\r\n]+' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1)
+            $safeStderr = $safeStderr -replace 'https?://[^\s]+', '[URL]' -replace '(?i)(password|token|secret|access.?key)\s*[:= ]\s*[^\s]+', '$1=[REDACTED]' -replace '\b(AKIA|ASIA)[A-Z0-9]{12,}\b', '[REDACTED]'
+            if ($safeStderr.Length -gt 140) { $safeStderr = $safeStderr.Substring(0, 140) }
+            $script:lastAwsStderr = $safeStderr
+            throw 'AWS CLI request failed.'
+        }
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
     }
-    return (($raw -join [Environment]::NewLine) | ConvertFrom-Json)
+    $jsonText = $raw -join [Environment]::NewLine
+    if ([string]::IsNullOrWhiteSpace($jsonText)) {
+        throw "AWS CLI returned empty JSON for $($Arguments[0]) $($Arguments[1])."
+    }
+    try {
+        return ($jsonText | ConvertFrom-Json)
+    } catch {
+        throw "AWS CLI returned invalid JSON for $($Arguments[0]) $($Arguments[1]) ($($jsonText.Length) chars)."
+    }
 }
 
 function Get-TaskSetting {
@@ -158,21 +188,54 @@ try {
         $extractRecord = @{ payload = @{ status = 'SUCCESS' } }
     } else {
         $extractKey = @{ operationRevision = @{ S = "extract-$proposalId-r1#1" } } | ConvertTo-Json -Compress -Depth 4
+        $extractKeyPath = Join-Path ([IO.Path]::GetTempPath()) ("bedrock-smoke-extract-key-$([guid]::NewGuid().ToString('N')).json")
+        $utf8WithoutBom = New-Object System.Text.UTF8Encoding($false)
+        [IO.File]::WriteAllText($extractKeyPath, $extractKey, $utf8WithoutBom)
         $extractRecord = $null
         for ($i = 0; $i -lt $attempts; $i++) {
             $record = Invoke-AwsJson @(
-                'dynamodb', 'get-item', '--table-name', $table, '--key', $extractKey,
+                'dynamodb', 'get-item', '--table-name', $table, '--key', "file://$extractKeyPath",
                 '--consistent-read', '--region', $region, '--profile', $profile, '--output', 'json'
             )
-            if ($record.Item.status.S -eq 'COMPLETED') {
-                $extractRecord = $record.Item.resultJson.S | ConvertFrom-Json
-                break
+            if ($record.Item.status.S -eq 'COMPLETED' -and
+                -not [string]::IsNullOrWhiteSpace($record.Item.resultJson.S)) {
+                try {
+                    $candidateResult = $record.Item.resultJson.S | ConvertFrom-Json
+                } catch {
+                    $candidateResult = $null
+                }
+                if ($candidateResult.payload.status -eq 'SUCCESS') {
+                    $extractRecord = $candidateResult
+                    break
+                }
+                if ($candidateResult.payload.status -eq 'FAILURE') {
+                    $errorCode = $candidateResult.payload.errorCode
+                    if ([string]::IsNullOrWhiteSpace($errorCode)) { $errorCode = 'UNKNOWN' }
+                    throw "Synthetic PDF extraction failed: $errorCode."
+                }
             }
             Start-Sleep -Seconds 3
         }
     }
     if (-not $extractRecord -or $extractRecord.payload.status -ne 'SUCCESS') {
         throw 'Synthetic PDF extraction did not complete successfully before timeout.'
+    }
+
+    $stage = 'Java extraction result consumption'
+    $proposalDetail = $null
+    for ($i = 0; $i -lt $attempts; $i++) {
+        $proposalDetail = Invoke-RestMethod -UseBasicParsing -Method Get `
+            -Uri "$api/proposals/$proposalId" -Headers $headers
+        if ($proposalDetail.extractionStatus -eq 'COMPLETED') { break }
+        if ($proposalDetail.extractionStatus -eq 'FAILED') {
+            $errorCode = $proposalDetail.extractionErrorCode
+            if ([string]::IsNullOrWhiteSpace($errorCode)) { $errorCode = 'EXTRACTION_FAILED' }
+            throw "Java rejected PDF extraction result: $errorCode."
+        }
+        Start-Sleep -Seconds 3
+    }
+    if (-not $proposalDetail -or $proposalDetail.extractionStatus -ne 'COMPLETED') {
+        throw 'Java did not persist the completed extraction before timeout.'
     }
 
     $stage = 'Proposal analysis request'
@@ -203,12 +266,15 @@ try {
 
     $stage = 'Bedrock worker and result queue'
     $expressionValues = @{ ':proposal' = @{ S = $proposalId } } | ConvertTo-Json -Compress -Depth 4
+    $expressionValuesPath = Join-Path ([IO.Path]::GetTempPath()) ("bedrock-smoke-expression-values-$([guid]::NewGuid().ToString('N')).json")
+    $utf8WithoutBom = New-Object System.Text.UTF8Encoding($false)
+    [IO.File]::WriteAllText($expressionValuesPath, $expressionValues, $utf8WithoutBom)
     $bedrockSucceeded = $false
     for ($i = 0; $i -lt $attempts; $i++) {
         $scan = Invoke-AwsJson @(
             'dynamodb', 'scan', '--table-name', $table,
             '--filter-expression', 'contains(operationRevision, :proposal)',
-            '--expression-attribute-values', $expressionValues,
+            '--expression-attribute-values', "file://$expressionValuesPath",
             '--consistent-read', '--region', $region, '--profile', $profile, '--output', 'json'
         )
         foreach ($item in @($scan.Items)) {
@@ -252,15 +318,26 @@ try {
     Write-Output 'RESULT_QUEUE_DRAINED=YES'
     Write-Output "SYNTHETIC_PROPOSAL=$proposalId"
 } catch {
-    $httpStatus = Get-HttpStatus $_
+    $caughtError = $_
+    $httpStatus = Get-HttpStatus $caughtError
     if ($httpStatus -gt 0) {
         Write-Output "SMOKE_FAILED_STAGE=$stage HTTP=$httpStatus"
     } else {
         Write-Output "SMOKE_FAILED_STAGE=$stage"
     }
+    if ($caughtError.Exception.Message -match '^AWS CLI request failed \(([^)]+)\) during ([^.]+)\.$') {
+        Write-Output "SMOKE_AWS_ERROR=$($Matches[1]) OPERATION=$($Matches[2])"
+    } elseif ($caughtError.Exception.Message -match '^AWS CLI returned (empty|invalid) JSON for ([a-z-]+) ([a-z-]+)(?: \((\d+) chars\))?\.$') {
+        Write-Output "SMOKE_AWS_RESPONSE=$($Matches[1]) OPERATION=$($Matches[2]) $($Matches[3]) LENGTH=$($Matches[4])"
+    } elseif ($caughtError.Exception.Message -match '^Synthetic PDF extraction failed: ([A-Z0-9_]+)\.$') {
+        Write-Output "SMOKE_EXTRACTION_ERROR=$($Matches[1])"
+    }
+    if ($script:lastAwsStderr) { Write-Output "SMOKE_AWS_DETAIL=$script:lastAwsStderr" }
     if ($proposalId) { Write-Output "SYNTHETIC_PROPOSAL=$proposalId" }
     exit 1
 } finally {
+    if ($extractKeyPath) { Remove-Item -LiteralPath $extractKeyPath -Force -ErrorAction SilentlyContinue }
+    if ($expressionValuesPath) { Remove-Item -LiteralPath $expressionValuesPath -Force -ErrorAction SilentlyContinue }
     if ($passwordPointer -ne [IntPtr]::Zero) {
         [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPointer)
     }
