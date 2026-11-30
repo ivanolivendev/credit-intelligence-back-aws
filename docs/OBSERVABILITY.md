@@ -14,7 +14,7 @@ docker run --rm -v "${PWD}:/workspace" -w /workspace/backend-java maven:3.9.9-ec
 
 ## Estado AWS
 
-As aplicações Java e Python estão em ECS 1/1, task definitions Java `:7` e Python `:5`. AMP está `ACTIVE`; consulta PromQL autenticada retornou `up` para os jobs `credit-core` e `intelligence-worker`, e a métrica `intelligence_worker_messages_total` tem série com `outcome=success`. Health público retornou HTTP 200 e `/proposals` sem token retornou 401. Não exponha `/metrics` ou `/actuator/prometheus` pela API Gateway.
+As aplicações Java e Python estão em ECS 1/1, task definitions Java `:9` e Python `:8`; o deploy da `main` terminou com rollout `COMPLETED` no workflow `46350625699`. AMP está `ACTIVE`; consulta PromQL autenticada retornou `up` para os jobs `credit-core` e `intelligence-worker`, e a métrica `intelligence_worker_messages_total` tem série com `outcome=success`. Health público retornou HTTP 200 e `/proposals` sem token retornou 401. Não exponha `/metrics` ou `/actuator/prometheus` pela API Gateway.
 
 O worker Python publica métricas Prometheus de processamento em `9464` (tipo de mensagem e resultado de baixa cardinalidade; sem IDs de proposta ou dados pessoais). O Java mantém `/actuator/prometheus` na porta interna 8080. O worker preserva o contexto W3C nas mensagens SQS; o agente Java injeta o contexto no envio. O security matcher permite métricas Java somente por loopback e o ALB público responde 404 para `/actuator/prometheus` e `/metrics`. A captura de conteúdo de mensagens está desativada.
 
@@ -68,9 +68,9 @@ Premissas: coleta a cada 60 s, serviços ligados continuamente e 500–2.000 sé
 
 Para uma janela de coleta de 8 h/dia durante 30 dias, AMP cairia para aproximadamente 7,2–28,8 milhões de amostras (US$ 0,65–2,59). O Grafana local não adiciona licença AWS; para reduzir Fargate e ingestão fora da demonstração, é necessário parar as tasks de forma controlada.
 
-### Cost Explorer: leitura atual (2026-11-29)
+### Cost Explorer: leitura mais recente (2026-11-30)
 
-Consulta `GetCostAndUsage`, período `2026-11-01` a `2026-12-01`, agregação mensal por serviço, métricas `UnblendedCost` e `NetUnblendedCost`, perfil `credit-demo` na conta `526808519005`. O Cost Explorer retornou `Estimated=true`; os valores por serviço arredondam para US$ 0,00 nesta resposta. A listagem incluiu RDS, Glue, KMS, SNS, SQS, S3, Secrets Manager e transferência de dados, mas não incluiu Fargate/ECS, AMP ou X-Ray. Uma consulta diária retornou 30 buckets até 30/11, sem valores acima de US$ 0,000001 por serviço.
+Consulta `GetCostAndUsage`, período `2026-11-01` a `2026-12-01`, agregação mensal por serviço, métrica `UnblendedCost`, perfil `credit-demo` na conta `526808519005`. A resposta segue `Estimated=true` e não preencheu o agregado `Total`; listou RDS, Glue, KMS, SNS, SQS, S3, Secrets Manager e transferência de dados, mas não incluiu Fargate/ECS, AMP ou X-Ray. Portanto, esta consulta não fecha o custo faturado nem confirma custo zero.
 
 Isso é a leitura estimada atualmente disponibilizada pelo Cost Explorer, não uma fatura fechada nem confirmação de custo zero dos componentes omitidos. Os dados podem atrasar e os serviços sem linha não têm custo quantificável por esta consulta. Verifique novamente após a consolidação e confira a fatura/Billing antes de encerrar a janela AWS. AMG não foi criado e não deve ser incluído como custo desta POC.
 
