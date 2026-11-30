@@ -84,7 +84,7 @@ jobs:
           status=$(curl --show-error --silent --output /dev/null --write-out '%{http_code}' --max-time 15 "$API_ROOT/proposals")
           test "$status" = "401"
           status=$(curl --show-error --silent --output /dev/null --write-out '%{http_code}' --max-time 15 "$API_ROOT/actuator/prometheus")
-          test "$status" = "404"
+          test "$status" = "401"
       - name: Roll back services after a failed deployment check
         if: ${{ failure() && steps.previous.outputs.java_task != '' && steps.previous.outputs.python_task != '' }}
         env:
@@ -99,4 +99,4 @@ jobs:
           status=$(curl --show-error --silent --output /dev/null --write-out '%{http_code}' --max-time 15 "${AWS_SMOKE_URL%/}/proposals")
           test "$status" = "401"
           status=$(curl --show-error --silent --output /dev/null --write-out '%{http_code}' --max-time 15 "${AWS_SMOKE_URL%/}/actuator/prometheus")
-          test "$status" = "404"
+          test "$status" = "401"
