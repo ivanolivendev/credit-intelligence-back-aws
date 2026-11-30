@@ -75,6 +75,27 @@ class AwsMessageTracePropagationTest(unittest.TestCase):
         self.assertEqual(remote_span.trace_id, get_current_span(child_context).get_span_context().trace_id)
         self.assertEqual(remote_span.span_id, get_current_span(child_context).get_span_context().span_id)
 
+    def test_worker_provider_exports_sampled_span_with_xray_resource(self) -> None:
+        from intelligence.aws_runtime import create_tracer_provider
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+            InMemorySpanExporter,
+        )
+
+        exporter = InMemorySpanExporter()
+        provider = create_tracer_provider("http://127.0.0.1:4317", "intelligence-worker", exporter)
+        try:
+            with provider.get_tracer("test").start_as_current_span("intelligence.worker.process"):
+                pass
+            self.assertTrue(provider.force_flush(timeout_millis=5_000))
+            spans = exporter.get_finished_spans()
+        finally:
+            provider.shutdown()
+
+        self.assertEqual(1, len(spans))
+        self.assertEqual("intelligence-worker", spans[0].resource.attributes["service.name"])
+        self.assertEqual("credit-intelligence", spans[0].resource.attributes["service.namespace"])
+        self.assertTrue(spans[0].context.trace_flags.sampled)
+
 
 class ConditionalCheckFailed(Exception):
     response: ClassVar[dict] = {"Error": {"Code": "ConditionalCheckFailedException"}}
@@ -302,3 +323,60 @@ class AwsExtractionWorkerTest(unittest.TestCase):
         result = json.loads(sqs.sent[0]["MessageBody"])
         self.assertEqual({"status": "FAILURE", "errorCode": "EXPLANATION_UNAVAILABLE"}, result["payload"])
         self.assertNotIn("sensitive", sqs.sent[0]["MessageBody"])
+
+
+class ZAwsWorkerTelemetryIntegrationTest(unittest.TestCase):
+    def test_configured_provider_exports_real_worker_processing_span(self) -> None:
+        from intelligence.aws_runtime import (
+            AwsExtractionWorker,
+            AwsRuntimeConfig,
+            configure_telemetry,
+        )
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+            InMemorySpanExporter,
+        )
+
+        exporter = InMemorySpanExporter()
+        config = AwsRuntimeConfig(
+            region="us-east-2",
+            bucket="synthetic-bucket",
+            requests_url="requests",
+            results_url="results",
+            operations_table="operations",
+        )
+        request = {
+            "schemaVersion": "1",
+            "messageId": "request-trace",
+            "proposalId": "proposal-trace",
+            "operationId": "operation-trace",
+            "correlationId": "correlation-trace",
+            "type": "EXTRACTION_REQUESTED",
+            "payload": {"documentRevision": 1, "s3ObjectKey": "proposal-trace/document.pdf"},
+        }
+        worker = AwsExtractionWorker(
+            config,
+            FakeS3(),
+            FakeSqs([[{"Body": json.dumps(request), "ReceiptHandle": "trace"}]]),
+            FakeDynamo(),
+            now=lambda: 1_000,
+        )
+
+        with patch.dict(
+            os.environ,
+            {
+                "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4317",
+                "OTEL_SERVICE_NAME": "intelligence-worker",
+            },
+        ), patch("opentelemetry.instrumentation.botocore.BotocoreInstrumentor.instrument"):
+            provider = configure_telemetry(exporter)
+            self.assertIsNotNone(provider)
+            try:
+                self.assertTrue(worker.process_one_request())
+                self.assertTrue(provider.force_flush(timeout_millis=5_000))
+                spans = exporter.get_finished_spans()
+            finally:
+                provider.shutdown()
+
+        worker_span = next(span for span in spans if span.name == "intelligence.worker.process")
+        self.assertEqual("intelligence-worker", worker_span.resource.attributes["service.name"])
+        self.assertTrue(worker_span.context.trace_flags.sampled)

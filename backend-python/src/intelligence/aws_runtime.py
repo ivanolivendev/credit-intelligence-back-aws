@@ -52,6 +52,54 @@ def _trace_message_attributes(context: Context | None = None) -> dict[str, dict[
     return {name: {"DataType": "String", "StringValue": value} for name, value in carrier.items()}
 
 
+def create_tracer_provider(endpoint: str, service_name: str, span_exporter: Any | None = None) -> Any:
+    """Build an explicit X-Ray-compatible provider for the worker process."""
+    from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+    from opentelemetry.sdk.extension.aws.trace import AwsXRayIdGenerator
+    from opentelemetry.sdk.resources import Resource
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import BatchSpanProcessor
+    from opentelemetry.sdk.trace.sampling import ALWAYS_ON
+
+    exporter = span_exporter or OTLPSpanExporter(endpoint=endpoint)
+    provider = TracerProvider(
+        id_generator=AwsXRayIdGenerator(),
+        resource=Resource.create(
+            {
+                "service.name": service_name,
+                "service.namespace": "credit-intelligence",
+                "deployment.environment": "poc",
+            }
+        ),
+        sampler=ALWAYS_ON,
+    )
+    provider.add_span_processor(BatchSpanProcessor(exporter))
+    return provider
+
+
+def configure_telemetry(span_exporter: Any | None = None) -> Any | None:
+    """Initialize explicit OTLP tracing only when an endpoint is configured."""
+    endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip()
+    if not endpoint:
+        return None
+
+    from opentelemetry import propagate, trace
+    from opentelemetry.instrumentation.botocore import BotocoreInstrumentor
+    from opentelemetry.propagators.aws import AwsXRayPropagator
+    from opentelemetry.propagators.composite import CompositePropagator
+    from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+
+    service_name = os.getenv("OTEL_SERVICE_NAME", "intelligence-worker").strip() or "intelligence-worker"
+    provider = create_tracer_provider(endpoint, service_name, span_exporter)
+    trace.set_tracer_provider(provider)
+    propagate.set_global_textmap(
+        CompositePropagator([TraceContextTextMapPropagator(), AwsXRayPropagator()])
+    )
+    BotocoreInstrumentor().instrument(tracer_provider=provider)
+    LOGGER.info("OpenTelemetry tracing configured for service %s", service_name)
+    return provider
+
+
 @dataclass(frozen=True)
 class AwsRuntimeConfig:
     region: str
@@ -301,10 +349,18 @@ def main() -> None:
     metrics_port = _positive_integer("APP_METRICS_PORT", os.getenv("APP_METRICS_PORT", "9464"))
     start_http_server(metrics_port, addr="0.0.0.0")
     LOGGER.info("Prometheus metrics exporter listening on port %s", metrics_port)
+    tracer_provider = configure_telemetry()
     worker = AwsExtractionWorker.from_config(AwsRuntimeConfig.from_environment())
-    while True:
-        if not worker.process_one_request():
-            time.sleep(1)
+    try:
+        while True:
+            if worker.process_one_request():
+                if tracer_provider and not tracer_provider.force_flush(timeout_millis=10_000):
+                    LOGGER.warning("OpenTelemetry trace flush did not complete before timeout")
+            else:
+                time.sleep(1)
+    finally:
+        if tracer_provider:
+            tracer_provider.shutdown()
 
 
 if __name__ == "__main__":

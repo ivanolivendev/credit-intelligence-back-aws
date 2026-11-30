@@ -709,7 +709,7 @@ locals {
     image     = var.python_image
     essential = true
     dependsOn = var.enable_cloud_observability ? [{ containerName = "adot-collector", condition = "START" }] : []
-    command   = var.enable_cloud_observability ? ["opentelemetry-instrument", "python", "-m", "intelligence.aws_runtime"] : ["python", "-m", "intelligence.aws_runtime"]
+    command   = ["python", "-m", "intelligence.aws_runtime"]
     environment = concat([
       { name = "AWS_REGION", value = var.aws_region },
       { name = "APP_S3_BUCKET", value = aws_s3_bucket.documents.id },
