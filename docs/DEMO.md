@@ -1,5 +1,7 @@
 # Roteiro de demonstração
 
+**Estado do código e do deploy:** esta tabela registra evidências do último deploy AWS. As novas rotas de upload S3, listagem/detalhe/polling, persistência de dados extraídos, CORS browser e Hosted UI PKCE estão implementadas na branch de hardening, mas ainda aguardam CI, merge e deploy; não devem ser apresentadas como já ativas no endpoint AWS.
+
 ## Estado da validação AWS
 
 | Parte | Evidência atual | Como apresentar |

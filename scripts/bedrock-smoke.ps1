@@ -87,7 +87,6 @@ try {
 
     $pythonService = $services.services | Where-Object { $_.serviceName -eq 'credit-intelligence-python' }
     $taskDefinition = $pythonService.taskDefinition
-    $bucket = Get-TaskSetting $taskDefinition 'APP_S3_BUCKET'
     $requestQueue = Get-TaskSetting $taskDefinition 'APP_SQS_REQUESTS_URL'
     $resultQueue = Get-TaskSetting $taskDefinition 'APP_SQS_RESULTS_URL'
     $table = Get-TaskSetting $taskDefinition 'APP_DYNAMODB_TABLE'
@@ -128,22 +127,23 @@ try {
         }
         $proposalId = $ExistingProposalId
     } else {
-        $stage = 'Synthetic fixture upload'
+        $stage = 'Synthetic proposal and upload URL'
         $fixture = Join-Path $PSScriptRoot '..\contracts\fixtures\synthetic-credit-application.pdf'
         if (-not (Test-Path -LiteralPath $fixture)) {
             throw 'The checked-in synthetic PDF fixture is missing.'
         }
-        $createdObjectKey = "proposals/synthetic/bedrock-smoke/$([guid]::NewGuid().ToString('N')).pdf"
-        $null = & aws s3 cp $fixture "s3://$bucket/$createdObjectKey" --region $region --profile $profile 2>$null
-        if ($LASTEXITCODE -ne 0) {
-            throw 'Could not upload the synthetic fixture to the approved bucket.'
+        $upload = Invoke-RestMethod -UseBasicParsing -Method Post -Uri "$api/proposals/uploads" `
+            -Headers $headers -ContentType 'application/json' `
+            -Body (@{ fileName = 'synthetic-credit-application.pdf'; contentType = 'application/pdf' } | ConvertTo-Json -Compress)
+        $stage = 'Synthetic fixture upload'
+        $uploadResponse = Invoke-WebRequest -UseBasicParsing -Method Put -Uri $upload.uploadUrl `
+            -ContentType 'application/pdf' -InFile $fixture
+        if ([int]$uploadResponse.StatusCode -notin @(200, 204)) {
+            throw 'The synthetic PDF upload did not succeed.'
         }
 
-        $stage = 'Synthetic proposal creation'
-        $proposal = Invoke-RestMethod -UseBasicParsing -Method Post -Uri "$api/proposals" `
-            -Headers $headers -ContentType 'application/json' `
-            -Body (@{ documentKey = $createdObjectKey } | ConvertTo-Json -Compress)
-        $proposalId = $proposal.proposalId
+        $stage = 'Synthetic proposal submission'
+        $proposalId = $upload.proposalId
         if ([string]::IsNullOrWhiteSpace($proposalId)) {
             throw 'The API did not return a proposal ID.'
         }

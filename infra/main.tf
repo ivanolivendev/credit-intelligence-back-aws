@@ -203,6 +203,16 @@ resource "aws_vpc_endpoint" "aws_services" {
 resource "aws_s3_bucket" "documents" {
   bucket = local.bucket_name
 }
+resource "aws_s3_bucket_cors_configuration" "documents" {
+  bucket = aws_s3_bucket.documents.id
+  cors_rule {
+    allowed_methods = ["PUT"]
+    allowed_origins = var.frontend_allowed_origins
+    allowed_headers = ["content-type", "x-amz-*"]
+    expose_headers  = ["etag"]
+    max_age_seconds = 600
+  }
+}
 resource "aws_s3_bucket_public_access_block" "documents" {
   bucket                  = aws_s3_bucket.documents.id
   block_public_acls       = true
@@ -679,6 +689,8 @@ locals {
     portMappings = [{ containerPort = 8080, hostPort = 8080, protocol = "tcp" }]
     environment = concat([
       { name = "AWS_REGION", value = var.aws_region },
+      { name = "APP_S3_BUCKET", value = aws_s3_bucket.documents.id },
+      { name = "APP_CORS_ALLOWED_ORIGINS", value = join(",", var.frontend_allowed_origins) },
       { name = "APP_SECURITY_ENABLED", value = "true" },
       { name = "APP_SECURITY_ISSUER", value = "https://cognito-idp.${var.aws_region}.amazonaws.com/${aws_cognito_user_pool.analysts.id}" },
       { name = "APP_SECURITY_AUDIENCE", value = aws_cognito_user_pool_client.api.id },
@@ -939,6 +951,13 @@ resource "aws_apigatewayv2_api" "http" {
   count         = var.enable_api_edge ? 1 : 0
   name          = "${local.name}-api"
   protocol_type = "HTTP"
+  cors_configuration {
+    allow_origins  = var.frontend_allowed_origins
+    allow_methods  = ["GET", "POST", "OPTIONS"]
+    allow_headers  = ["authorization", "content-type", "x-correlation-id"]
+    expose_headers = ["x-correlation-id"]
+    max_age        = 600
+  }
   lifecycle {
     precondition {
       condition     = var.deploy_services
@@ -974,10 +993,20 @@ resource "aws_cognito_user_pool" "analysts" {
   auto_verified_attributes = ["email"]
 }
 resource "aws_cognito_user_pool_client" "api" {
-  name                = "${local.name}-api"
-  user_pool_id        = aws_cognito_user_pool.analysts.id
-  generate_secret     = false
-  explicit_auth_flows = ["ALLOW_USER_SRP_AUTH", "ALLOW_USER_PASSWORD_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"]
+  name                                 = "${local.name}-api"
+  user_pool_id                         = aws_cognito_user_pool.analysts.id
+  generate_secret                      = false
+  explicit_auth_flows                  = ["ALLOW_USER_SRP_AUTH", "ALLOW_USER_PASSWORD_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"]
+  allowed_oauth_flows_user_pool_client = true
+  allowed_oauth_flows                  = ["code"]
+  allowed_oauth_scopes                 = ["openid", "email", "profile"]
+  callback_urls                        = var.cognito_callback_urls
+  logout_urls                          = var.cognito_logout_urls
+  supported_identity_providers         = ["COGNITO"]
+}
+resource "aws_cognito_user_pool_domain" "hosted_ui" {
+  domain       = "${local.name}-${data.aws_caller_identity.current.account_id}-${var.aws_region}"
+  user_pool_id = aws_cognito_user_pool.analysts.id
 }
 resource "aws_cognito_user_group" "analyst" {
   user_pool_id = aws_cognito_user_pool.analysts.id

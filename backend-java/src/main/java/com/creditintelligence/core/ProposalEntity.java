@@ -14,6 +14,10 @@ class ProposalEntity {
     @Column(name = "owner_id", nullable = false) String ownerId;
     @Column(name = "document_key", nullable = false) String documentKey;
     @Column(nullable = false) String status;
+    @Column(name = "extraction_status") String extractionStatus;
+    @Column(name = "extraction_error_code") String extractionErrorCode;
+    @JdbcTypeCode(SqlTypes.JSON) @Column(name = "extracted_data", columnDefinition = "jsonb") String extractedData;
+    @Column(name = "created_at", insertable = false, updatable = false) java.time.Instant createdAt;
     @JdbcTypeCode(SqlTypes.JSON) @Column(columnDefinition = "jsonb") String dossier;
     @Column(name = "bureau_status") String bureauStatus;
     @Column(name = "bureau_reference") String bureauReference;
@@ -23,5 +27,6 @@ class ProposalEntity {
     @Column(name = "archived_by") String archivedBy;
     @Column(name = "archive_reason") String archiveReason;
     protected ProposalEntity() { }
-    ProposalEntity(String ownerId, String documentKey) { this.id = UUID.randomUUID(); this.ownerId = ownerId; this.documentKey = documentKey; this.status = "DRAFT"; }
+    ProposalEntity(String ownerId, String documentKey) { this(UUID.randomUUID(), ownerId, documentKey); }
+    ProposalEntity(UUID id, String ownerId, String documentKey) { this.id = id; this.ownerId = ownerId; this.documentKey = documentKey; this.status = "DRAFT"; this.extractionStatus = "NOT_STARTED"; }
 }

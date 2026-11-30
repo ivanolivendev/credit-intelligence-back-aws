@@ -6,6 +6,9 @@ spring:
   jpa.hibernate.ddl-auto: validate
 server.error.include-message: never
 app.aws.region: ${AWS_REGION:us-east-2}
+app.s3.bucket: ${APP_S3_BUCKET:}
+app.s3.endpoint: ${APP_S3_ENDPOINT:}
+app.cors.allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:4200}
 app.security.enabled: ${APP_SECURITY_ENABLED:false}
 app.security.issuer: ${APP_SECURITY_ISSUER:}
 app.security.audience: ${APP_SECURITY_AUDIENCE:}

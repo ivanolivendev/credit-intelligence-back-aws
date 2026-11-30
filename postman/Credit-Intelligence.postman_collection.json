@@ -1,0 +1,575 @@
+{
+  "info": {
+    "_postman_id": "d0e8de99-87d6-4f05-bb93-303724c8c9fa",
+    "name": "Credit Intelligence API",
+    "description": "Coleção da API Credit Intelligence. Use o environment AWS demo. Login salva access token; criar proposta gera URL pré-assinada para upload direto ao S3. São apenas CPFs sintéticos de cenários do sandbox. Archive requer ROLE_ADMIN.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if (!pm.request.url.toString().includes('/auth/login') && !pm.request.url.toString().includes('/actuator/health') && !pm.request.url.toString().includes('/local/')) {",
+          "  const token = pm.environment.get('access_token');",
+          "  if (!token) console.warn('Execute Cognito / Login primeiro e configure as credenciais no environment.');",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "01 - Health",
+      "item": [
+        {
+          "name": "API health (AWS)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/actuator/health",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "Público. Esperado HTTP 200 e status UP."
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 - Cognito",
+      "item": [
+        {
+          "name": "Login analyst (Cognito)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Cognito authentication succeeded', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "if (body.AuthenticationResult && body.AuthenticationResult.AccessToken) {",
+                  "  pm.environment.set('access_token', body.AuthenticationResult.AccessToken);",
+                  "  pm.environment.set('refresh_token', body.AuthenticationResult.RefreshToken || '');",
+                  "  console.log('access_token salvo no environment (não compartilhe/exporte valores secretos).');",
+                  "} else if (body.ChallengeName) {",
+                  "  console.warn('Cognito retornou challenge: ' + body.ChallengeName + '. Complete o desafio antes das chamadas protegidas.');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "X-Amz-Target",
+                "value": "AWSCognitoIdentityProviderService.InitiateAuth"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/x-amz-json-1.1"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"AuthFlow\": \"USER_PASSWORD_AUTH\",\n  \"ClientId\": \"{{cognito_client_id}}\",\n  \"AuthParameters\": {\n    \"USERNAME\": \"{{cognito_username}}\",\n    \"PASSWORD\": \"{{cognito_password}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{cognito_url}}",
+              "host": [
+                "{{cognito_url}}"
+              ]
+            },
+            "description": "Credenciais ficam apenas nas variáveis locais do environment do Postman. Não compartilhe o environment com valores preenchidos."
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - Propostas (JWT analyst)",
+      "item": [
+        {
+          "name": "Criar proposta e obter URL de upload",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/proposals/uploads",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "proposals",
+                "uploads"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileName\": \"synthetic-credit-application.pdf\",\n  \"contentType\": \"application/pdf\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Usar para fluxo do navegador: depois desta chamada execute o PUT para S3 selecionando o PDF sintético, e então Submit. URL expira em 5 minutos."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Upload target created', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.environment.set('proposal_id', body.proposalId);",
+                  "pm.environment.set('upload_url', body.uploadUrl);",
+                  "pm.environment.set('s3_document_key', body.documentKey);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Enviar PDF para S3 (selecione arquivo sintético)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/pdf"
+              }
+            ],
+            "url": {
+              "raw": "{{upload_url}}",
+              "host": [
+                "{{upload_url}}"
+              ],
+              "path": []
+            },
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": ""
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "No Body, selecione o PDF sintético local do projeto. O Content-Type precisa ser application/pdf. A URL é temporária e não deve ser compartilhada."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('PDF uploaded to S3', () => pm.expect([200, 204]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Listar propostas",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/proposals?page=0&size=20",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "proposals"
+              ]
+            },
+            "description": "Lista paginada. Analista vê apenas as próprias propostas; admin vê todas. Itens arquivados são omitidos."
+          }
+        },
+        {
+          "name": "Consultar proposta e estado assíncrono",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/proposals/{{proposal_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "proposals",
+                "{{proposal_id}}"
+              ]
+            },
+            "description": "Polling de estado: status/extractionStatus, analysisStatus e dossier. COMPLETED significa extração concluída; análise e explicação têm estado próprio."
+          }
+        },
+        {
+          "name": "Consultar birô - COMPLETE (sandbox)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected sandbox response', () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cpf\": \"11144477735\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/proposals/{{proposal_id}}/bureau",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "proposals",
+                "{{proposal_id}}",
+                "bureau"
+              ]
+            },
+            "description": "Fixture oficial sandbox: COMPLETE. Executar com proposta criada pelo mesmo analyst."
+          }
+        },
+        {
+          "name": "Consultar birô - CLEAN (sandbox)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected sandbox response', () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cpf\": \"52998224725\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/proposals/{{proposal_id}}/bureau",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "proposals",
+                "{{proposal_id}}",
+                "bureau"
+              ]
+            },
+            "description": "Fixture oficial sandbox: CLEAN. Executar com proposta criada pelo mesmo analyst."
+          }
+        },
+        {
+          "name": "Consultar birô - UNAVAILABLE (sandbox)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Expected sandbox unavailable response', () => pm.response.to.have.status(503));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cpf\": \"50250250284\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/proposals/{{proposal_id}}/bureau",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "proposals",
+                "{{proposal_id}}",
+                "bureau"
+              ]
+            },
+            "description": "Fixture oficial sandbox: UNAVAILABLE. Esperado HTTP 503. Executar com proposta criada pelo mesmo analyst."
+          }
+        },
+        {
+          "name": "Enviar proposta para extração (submit)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Extraction was queued', () => pm.response.to.have.status(202));",
+                  "if (pm.response.code === 202) pm.environment.set('proposal_status', 'PENDING');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/proposals/{{proposal_id}}/submit",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "proposals",
+                "{{proposal_id}}",
+                "submit"
+              ]
+            },
+            "description": "Valida a existência, tamanho (máx. 10 MiB), Content-Type e assinatura PDF no S3, então enfileira a extração. Use depois do PUT de upload."
+          }
+        },
+        {
+          "name": "Analisar capacidade financeira",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"monthlyIncome\": 5000,\n  \"monthlyExpenses\": 1200,\n  \"monthlyObligations\": 800,\n  \"requestedInstallment\": 1000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/proposals/{{proposal_id}}/analyze",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "proposals",
+                "{{proposal_id}}",
+                "analyze"
+              ]
+            },
+            "description": "Requer extração COMPLETED. Dispara também análise explicativa assíncrona via Bedrock."
+          }
+        },
+        {
+          "name": "Registrar decisão humana (APPROVED)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"APPROVED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/proposals/{{proposal_id}}/decision",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "proposals",
+                "{{proposal_id}}",
+                "decision"
+              ]
+            },
+            "description": "Decisão humana de demonstração; use APPROVED ou REJECTED. Depende de dossiê COMPLETED."
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 - Administração (JWT admin)",
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{admin_access_token}}",
+            "type": "string"
+          }
+        ]
+      },
+      "item": [
+        {
+          "name": "Arquivar proposta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"{{archive_reason}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/proposals/{{proposal_id}}/archive",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "proposals",
+                "{{proposal_id}}",
+                "archive"
+              ]
+            },
+            "description": "Apenas ROLE_ADMIN pode chamar. Forneça admin_access_token de usuário autorizado; usuário analyst recebe 403."
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 - Extração local (desenvolvimento)",
+      "item": [
+        {
+          "name": "Health do worker API local",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [],
+            "url": {
+              "raw": "{{python_local_url}}/health",
+              "host": [
+                "{{python_local_url}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Somente backend-python local; não exposto pelo API Gateway AWS."
+          }
+        },
+        {
+          "name": "Processar extração local",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"schemaVersion\": \"1\",\n  \"messageId\": \"postman-message-1\",\n  \"proposalId\": \"{{proposal_id}}\",\n  \"operationId\": \"postman-extract-1\",\n  \"correlationId\": \"postman-correlation-1\",\n  \"type\": \"EXTRACTION_REQUESTED\",\n  \"payload\": {\n    \"s3ObjectKey\": \"{{s3_document_key}}\",\n    \"documentRevision\": 1\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{python_local_url}}/local/extractions",
+              "host": [
+                "{{python_local_url}}"
+              ],
+              "path": [
+                "local",
+                "extractions"
+              ]
+            },
+            "description": "Somente simulação local. A API local usa armazenamento em memória sem endpoint de upload; sem objeto previamente injetado no processo, retorna payload FAILURE/DOCUMENT_NOT_FOUND. Não representa o worker AWS/SQS/DynamoDB."
+          }
+        }
+      ]
+    }
+  ]
+}
