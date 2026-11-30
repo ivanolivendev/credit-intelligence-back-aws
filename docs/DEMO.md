@@ -38,4 +38,4 @@
 
 ## Limites que devem ser ditos na entrevista
 
-LocalStack e o mock de Bedrock não são AWS/Bedrock reais. A base AWS, API, Cognito, Consult Center sandbox, jornada Bedrock AWS, AMP/ADOT, Grafana OSS local e rollback ECS manual estão comprovados conforme a tabela. A role OIDC existe, mas o deploy federado não foi exercitado. A span Python no X-Ray e o rollback automático do workflow permanecem pendentes. Nunca demonstrar esses itens como concluídos antes da evidência indicada.
+LocalStack e o mock de Bedrock não são AWS/Bedrock reais. A base AWS, API, Cognito, Consult Center sandbox, jornada Bedrock AWS, AMP/ADOT, Grafana OSS local e rollback ECS manual estão comprovados conforme a tabela. O operador confirmou que o dashboard Grafana local abriu corretamente em 2026-11-29. A role OIDC existe, mas o deploy federado e o rollback automático do workflow ainda não foram exercitados. Nunca demonstrar esses itens como concluídos antes da evidência indicada.
