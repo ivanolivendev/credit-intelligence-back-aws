@@ -2,7 +2,7 @@ services:
   postgres:
     image: postgres:16-alpine
     ports:
-      - "5432:5432"
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
     environment:
       POSTGRES_DB: credit
       POSTGRES_USER: credit
@@ -10,7 +10,7 @@ services:
   localstack:
     image: localstack/localstack:3.8
     ports:
-      - "4566:4566"
+      - "${LOCALSTACK_HOST_PORT:-4566}:4566"
     environment:
       SERVICES: s3,sqs,dynamodb
       AWS_DEFAULT_REGION: us-east-1

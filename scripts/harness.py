@@ -48,21 +48,23 @@ def contracts() -> None:
 
 
 def unit() -> None:
-    run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"])
+    run([test_python(), "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"])
     if (ROOT / "backend-java" / "pom.xml").exists():
         unavailable("docker")
-        run(["docker", "run", "--rm", "-v", f"{ROOT}:/workspace", "-w", "/workspace/backend-java", "maven:3.9.9-eclipse-temurin-21", "mvn", "-B", "test"])
+        maven_cache = ROOT / ".tools" / "maven-cache"
+        maven_cache.mkdir(parents=True, exist_ok=True)
+        run(["docker", "run", "--rm", "-v", f"{ROOT}:/workspace", "-v", f"{maven_cache}:/root/.m2", "-w", "/workspace/backend-java", "maven:3.9.9-eclipse-temurin-21", "mvn", "-B", "-Dtest=*Test", "test"])
 
 
 def lint() -> None:
-    run([sys.executable, "-m", "ruff", "check", "backend-python/src", "tests"])
+    run([test_python(), "-m", "ruff", "check", "backend-python/src", "tests"])
 
 
 def quality() -> None:
     environment = __import__("os").environ.copy()
     environment["PYTHONPATH"] = str(ROOT / "backend-python" / "src")
     result = subprocess.run(
-        [sys.executable, "-m", "coverage", "run", "--source=backend-python/src", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"],
+        [test_python(), "-m", "coverage", "run", "--source=backend-python/src", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"],
         cwd=ROOT,
         env=environment,
         check=False,
@@ -140,8 +142,8 @@ def smoke_aws() -> None:
         raise SystemExit(f"Unauthenticated /proposals returned HTTP {auth_status}, expected 401.")
 
     metrics_status, _ = http_status(f"{base_url}/actuator/prometheus")
-    if metrics_status != 404:
-        raise SystemExit(f"Public /actuator/prometheus returned HTTP {metrics_status}, expected 404.")
+    if metrics_status != 401:
+        raise SystemExit(f"Protected /actuator/prometheus returned HTTP {metrics_status}, expected 401.")
 
     print(
         json.dumps(
@@ -151,7 +153,7 @@ def smoke_aws() -> None:
                 "ecs_services": {service["serviceName"]: "stable" for service in services},
                 "api_health": "UP",
                 "unauthenticated_proposals": 401,
-                "public_metrics": 404,
+                "protected_metrics": 401,
             },
             sort_keys=True,
         )
@@ -184,14 +186,30 @@ def test_python() -> str:
     return sys.executable
 
 
+def localstack_host_port() -> int:
+    return host_port("LOCALSTACK_HOST_PORT", 4566)
+
+
+def host_port(variable: str, default: int) -> int:
+    try:
+        port = int(os.environ.get(variable, str(default)))
+    except ValueError as error:
+        raise SystemExit(f"{variable} must be a TCP port number") from error
+    if not 1 <= port <= 65535:
+        raise SystemExit(f"{variable} must be between 1 and 65535")
+    return port
+
+
 def integration() -> None:
     unavailable("docker")
+    endpoint = f"http://localhost:{localstack_host_port()}"
+    host_port("POSTGRES_HOST_PORT", 5432)
     run(["docker", "compose", "up", "-d", "localstack"])
     # Docker Desktop can take longer than the short local startup path after image builds.
     # The bounded wait keeps failure deterministic without racing LocalStack initialization.
     for _ in range(60):
         try:
-            with urllib.request.urlopen("http://localhost:4566/_localstack/health", timeout=1) as response:
+            with urllib.request.urlopen(f"{endpoint}/_localstack/health", timeout=1) as response:
                 if response.status == 200:
                     break
         except OSError:
@@ -199,7 +217,7 @@ def integration() -> None:
     else:
         raise SystemExit("LocalStack did not become ready")
     env = __import__("os").environ.copy()
-    env["LOCALSTACK_ENDPOINT"] = "http://localhost:4566"
+    env["LOCALSTACK_ENDPOINT"] = endpoint
     result = subprocess.run([test_python(), "-m", "unittest", "tests/integration/localstack_integration.py"], cwd=ROOT, env=env, check=False)
     if result.returncode:
         raise SystemExit(result.returncode)
@@ -207,11 +225,14 @@ def integration() -> None:
 
 def full_integration() -> None:
     unavailable("docker")
+    endpoint = f"http://localhost:{localstack_host_port()}"
+    host_port("POSTGRES_HOST_PORT", 5432)
+    journey_port = host_port("JOURNEY_HOST_PORT", 18080)
     run(["docker", "compose", "up", "-d", "postgres", "localstack"])
     try:
         for _ in range(60):
             try:
-                with urllib.request.urlopen("http://localhost:4566/_localstack/health", timeout=1) as response:
+                with urllib.request.urlopen(f"{endpoint}/_localstack/health", timeout=1) as response:
                     if response.status == 200:
                         break
             except OSError:
@@ -222,10 +243,10 @@ def full_integration() -> None:
         name = "credit-intelligence-java-journey"
         subprocess.run(["docker", "rm", "-f", name], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         network = f"{ROOT.name}_default"
-        run(["docker", "run", "-d", "--name", name, "--network", network, "-p", "18080:8080", "-e", "DATABASE_URL=jdbc:postgresql://postgres:5432/credit", "-e", "DATABASE_USER=credit", "-e", "DATABASE_PASSWORD=credit", "-e", "APP_SQS_ENDPOINT=http://localstack:4566", "-e", "APP_SQS_REQUESTS_URL=http://localstack:4566/queue/us-east-1/000000000000/intelligence-requests", "-e", "APP_SQS_RESULTS_URL=http://localstack:4566/queue/us-east-1/000000000000/intelligence-results", "credit-intelligence/java:journey"])
+        run(["docker", "run", "-d", "--name", name, "--network", network, "-p", f"127.0.0.1:{journey_port}:8080", "-e", "DATABASE_URL=jdbc:postgresql://postgres:5432/credit", "-e", "DATABASE_USER=credit", "-e", "DATABASE_PASSWORD=credit", "-e", "APP_SQS_ENDPOINT=http://localstack:4566", "-e", "APP_SQS_REQUESTS_URL=http://localstack:4566/queue/us-east-1/000000000000/intelligence-requests", "-e", "APP_SQS_RESULTS_URL=http://localstack:4566/queue/us-east-1/000000000000/intelligence-results", "-e", "APP_S3_ENDPOINT=http://localstack:4566", "-e", "APP_S3_BUCKET=credit-intelligence-documents", "credit-intelligence/java:journey"])
         for _ in range(30):
             try:
-                with urllib.request.urlopen("http://localhost:18080/actuator/health", timeout=1) as response:
+                with urllib.request.urlopen(f"http://localhost:{journey_port}/actuator/health", timeout=1) as response:
                     if response.status == 200:
                         break
             except OSError:
@@ -233,7 +254,7 @@ def full_integration() -> None:
         else:
             raise SystemExit("Java service did not become ready")
         env = __import__("os").environ.copy()
-        env.update({"LOCALSTACK_ENDPOINT": "http://localhost:4566", "JOURNEY_PORT": "18080"})
+        env.update({"LOCALSTACK_ENDPOINT": endpoint, "JOURNEY_PORT": str(journey_port)})
         result = subprocess.run([test_python(), "tests/integration/java_python_journey.py"], cwd=ROOT, env=env, check=False)
         if result.returncode:
             raise SystemExit(result.returncode)

@@ -60,7 +60,7 @@ class AwsSmokeTest(unittest.TestCase):
             side_effect=[
                 (200, b'{"status":"UP"}'),
                 (401, b'{"error":"unauthorized"}'),
-                (404, b"Not found"),
+                (401, b'{"error":"unauthorized"}'),
             ],
         ), contextlib.redirect_stdout(io.StringIO()) as output:
             harness.smoke_aws()
@@ -69,7 +69,7 @@ class AwsSmokeTest(unittest.TestCase):
         self.assertEqual(harness.EXPECTED_AWS_ACCOUNT_ID, result["account"])
         self.assertEqual("UP", result["api_health"])
         self.assertEqual(401, result["unauthenticated_proposals"])
-        self.assertEqual(404, result["public_metrics"])
+        self.assertEqual(401, result["protected_metrics"])
 
     def test_refuses_unexpected_account_before_http_requests(self) -> None:
         with patch.object(harness, "aws_json", return_value={"Account": "000000000000"}), patch.object(
@@ -111,13 +111,13 @@ class AwsSmokeTest(unittest.TestCase):
         ), self.assertRaisesRegex(SystemExit, "expected 401"):
             harness.smoke_aws()
 
-    def test_rejects_public_metrics_exposure(self) -> None:
+    def test_rejects_unexpected_metrics_status(self) -> None:
         self.aws_mock.side_effect = [{"Account": harness.EXPECTED_AWS_ACCOUNT_ID}, services()]
         with patch.object(
             harness,
             "http_status",
             side_effect=[(200, b'{"status":"UP"}'), (401, b""), (200, b"metric data")],
-        ), self.assertRaisesRegex(SystemExit, "expected 404"):
+        ), self.assertRaisesRegex(SystemExit, "expected 401"):
             harness.smoke_aws()
 
 

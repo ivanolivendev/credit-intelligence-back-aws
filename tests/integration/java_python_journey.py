@@ -8,7 +8,6 @@ import subprocess
 import sys
 import time
 import urllib.request
-import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,7 +23,7 @@ def http_json(method: str, path: str, body: dict | None = None) -> dict:
         headers={"Content-Type": "application/json", "X-Analyst": "analyst-a"},
     )
     with urllib.request.urlopen(request, timeout=10) as response:
-        if response.status not in {201, 202}:
+        if response.status not in {200, 201, 202}:
             raise AssertionError(f"unexpected HTTP {response.status}")
         return json.loads(response.read())
 
@@ -43,14 +42,18 @@ def main() -> None:
 
     worker = LocalStackExtractionWorker(os.environ["LOCALSTACK_ENDPOINT"])
     worker._ensure_resources()
-    key = f"proposals/{uuid.uuid4()}/document.pdf"
+    created = http_json("POST", "/proposals/uploads", {
+        "fileName": "synthetic-credit-application.pdf",
+        "contentType": "application/pdf",
+    })
+    key = created["documentKey"]
     worker.s3.put_object(
         Bucket=worker.bucket,
         Key=key,
         Body=(ROOT / "contracts" / "fixtures" / "synthetic-credit-application.pdf").read_bytes(),
         ContentType="application/pdf",
     )
-    proposal_id = http_json("POST", "/proposals", {"documentKey": key})["proposalId"]
+    proposal_id = created["proposalId"]
     http_json("POST", f"/proposals/{proposal_id}/submit")
 
     result = None
@@ -74,7 +77,13 @@ def main() -> None:
     dedupe_count = database_value(f"select count(*) from processed_results where operation_id = '{result['operationId']}'")
     if dedupe_count != "1":
         raise AssertionError(f"expected exactly one persisted result, got {dedupe_count}")
-    print(json.dumps({"proposalId": proposal_id, "operationId": result["operationId"], "status": "COMPLETED", "dedupe": 1}))
+    detail = http_json("GET", f"/proposals/{proposal_id}")
+    if detail["extractionStatus"] != "COMPLETED" or not detail["extractedData"]:
+        raise AssertionError("proposal detail did not expose completed extraction data")
+    listing = http_json("GET", "/proposals?page=0&size=20")
+    if not any(item["proposalId"] == proposal_id for item in listing["items"]):
+        raise AssertionError("proposal list did not include the new proposal")
+    print(json.dumps({"proposalId": proposal_id, "operationId": result["operationId"], "status": "COMPLETED", "extractedData": "present", "listed": True, "dedupe": 1}))
 
 
 if __name__ == "__main__":
